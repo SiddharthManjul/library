@@ -391,8 +391,12 @@ async fn many_requests_at_once_all_get_answers() {
 async fn the_binary_speaks_the_protocol_over_real_pipes() {
     use std::io::{BufRead, BufReader, Write};
     use std::process::{Command, Stdio};
+    // A file store keeps this test independent of the host's keychain (CI runners have none).
+    let dir = std::env::temp_dir().join(format!("library-node-rpc-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_library-node"))
         .env("LIBRARY_GATEWAY_URL", "http://127.0.0.1:9")
+        .env("LIBRARY_DEV_KEYCHAIN_FILE", dir.join("keychain.json"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -414,4 +418,5 @@ async fn the_binary_speaks_the_protocol_over_real_pipes() {
         child.wait().unwrap().success(),
         "node exits cleanly when stdin closes"
     );
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -46,7 +46,7 @@ jobs:
         with:
           tool: just,cargo-nextest,cargo-deny,cargo-audit
       - name: fmt, clippy, tests (including row-level security isolation), contracts, spec copies
-        run: just check
+        run: bash scripts/ci-run.sh just check
       - name: generated types are committed
         run: |
           just types
@@ -79,7 +79,8 @@ jobs:
           cargo fmt --all --check
           cargo clippy -p library-core -p library-protocol -p library-node -p library-xtask --all-targets -- -D warnings
       - name: tests that need no database
-        run: cargo nextest run -p library-core -p library-protocol -p library-node -p library-xtask
+        shell: bash
+        run: bash scripts/ci-run.sh cargo nextest run -p library-core -p library-protocol -p library-node -p library-xtask
       - name: spec copies and contracts
         run: |
           cargo xtask spec-check
