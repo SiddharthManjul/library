@@ -66,7 +66,7 @@ flowchart TB
   classDef gate fill:#ffffff,stroke:#111827,color:#111827,stroke-width:2px
 ```
 
-- **Process model:** the Electron main process starts the local node as a child process and talks to it over stdio; the renderer has `contextIsolation` and `sandbox` on, `nodeIntegration` off, a strict content security policy and no remote content. T3 Code's bundled Node WebSocket server is removed; its provider adapters become Rust provider runners inside the local node, so no local port is opened.
+- **Process model:** the Electron main process starts the local node as a child process and talks to it over stdio; the renderer has `contextIsolation` and `sandbox` on, `nodeIntegration` off, a strict content security policy and no remote content. The Rust node owns provider processes. Desktop communication needs no local listening port.
 - **Session:** tokens and the device's private keys (X25519 for sealing, Ed25519 for signing) are stored only in the OS keychain through `keyring`: Windows Credential Manager on Windows, the Secret Service (GNOME Keyring or KWallet) on Linux. The node loads a key into memory only to use it and zeroises it afterwards. The keychain protects keys per OS user, so any process running as that user can read them; the threat model assumes the member's own account is not compromised. Access tokens refresh in the node.
 - **Replica:** one SurrealDB database per scope inside a tenant namespace, so a scope can be wiped or re-keyed alone.
 - **Local retrieval:** members' questions about their own scopes run here, offline-capable; the harness can also request a context slice from a member's node when that member is the requester.

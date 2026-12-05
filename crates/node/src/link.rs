@@ -101,6 +101,41 @@ pub fn backoff(attempt: u32, jitter: f64) -> Duration {
     Duration::from_secs_f64((base.min(60) as f64) * (1.0 + 0.25 * jitter.clamp(0.0, 1.0)))
 }
 
+/// Keeps the link online for as long as a member is signed in: whenever it is offline, reconnect after a
+/// backoff that grows to a minute and resets after a success. Returns when the member signs out or the
+/// build is too old. `sleep` is injected so tests can run it without waiting.
+pub async fn keep_connected<T, S, F>(link: &Link<T>, mut sleep: S, mut now: impl FnMut() -> i64)
+where
+    T: Transport,
+    S: FnMut(Duration) -> F,
+    F: std::future::Future<Output = ()>,
+{
+    let mut attempt = 0u32;
+    loop {
+        match link.state().await {
+            LinkState::SignedOut | LinkState::UpdateRequired => return,
+            LinkState::Online | LinkState::Connecting => {
+                attempt = 0;
+                sleep(Duration::from_secs(1)).await;
+            }
+            LinkState::Offline => {
+                let mut j = [0u8; 1];
+                let jitter = if getrandom::fill(&mut j).is_ok() {
+                    f64::from(j[0]) / 255.0
+                } else {
+                    0.5
+                };
+                sleep(backoff(attempt, jitter)).await;
+                if link.connect(now()).await.is_ok() {
+                    attempt = 0;
+                } else {
+                    attempt = attempt.saturating_add(1);
+                }
+            }
+        }
+    }
+}
+
 impl<T: Transport> Link<T> {
     /// Loads the stored session, if any, and returns the receiver for notifications the gateway pushes.
     /// Nothing connects until `connect` is called.

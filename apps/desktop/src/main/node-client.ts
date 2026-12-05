@@ -58,7 +58,7 @@ export class NodeClient extends EventEmitter {
     options: NodeClientOptions = {},
   ) {
     super()
-    this.opt = { timeoutMs: 10_000, maxLineBytes: 1024 * 1024, maxRestarts: 5, restartWindowMs: 60_000, backoffMs: 250, ...options }
+    this.opt = { timeoutMs: 10_000, maxLineBytes: 8 * 1024 * 1024, maxRestarts: 5, restartWindowMs: 60_000, backoffMs: 250, ...options }
   }
 
   getStatus(): NodeStatus {
@@ -83,7 +83,8 @@ export class NodeClient extends EventEmitter {
     this.child = null
   }
 
-  request(method: string, params: unknown = {}): Promise<unknown> {
+  /** `timeoutMs` overrides the default for calls that wait on a model, such as `local.ask`. */
+  request(method: string, params: unknown = {}, timeoutMs?: number): Promise<unknown> {
     const child = this.child
     if (!child || this.status === 'failed' || this.status === 'stopped') {
       return Promise.reject(new Error('The local node is not running.'))
@@ -93,7 +94,7 @@ export class NodeClient extends EventEmitter {
       const timer = setTimeout(() => {
         this.pending.delete(id)
         reject(new Error('The local node did not answer in time.'))
-      }, this.opt.timeoutMs)
+      }, timeoutMs ?? this.opt.timeoutMs)
       this.pending.set(id, { resolve, reject, timer })
       try {
         child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
@@ -149,10 +150,15 @@ export class NodeClient extends EventEmitter {
   }
 
   private onLine(line: string): void {
-    let msg: RpcResponse
+    let msg: RpcResponse & { method?: unknown; params?: unknown }
     try {
-      msg = JSON.parse(line) as RpcResponse
+      msg = JSON.parse(line) as RpcResponse & { method?: unknown; params?: unknown }
     } catch {
+      return
+    }
+    // A notification: no id, a method name. The main process decides which ones reach the renderer.
+    if (typeof msg.method === 'string' && (msg as { id?: unknown }).id === undefined) {
+      this.emit('notification', msg.method, msg.params)
       return
     }
     const p = typeof msg.id === 'number' ? this.pending.get(msg.id) : undefined

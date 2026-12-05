@@ -1,9 +1,10 @@
 import { spawn } from 'node:child_process'
-import { join } from 'node:path'
+import { readFileSync, statSync, writeFileSync } from 'node:fs'
+import { isAbsolute, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { BrowserWindow, app, ipcMain, session, shell } from 'electron'
+import { BrowserWindow, app, dialog, ipcMain, session, shell } from 'electron'
 import tokens from '../../assets/brand/tokens.json'
-import { checkInvoke, isWindowAction } from '../shared/bridge'
+import { checkInvoke, isNodeEvent, isWindowAction, isWorkspaceAction, type WorkspaceInfo } from '../shared/bridge'
 import { NodeClient, RpcFailure, type ChildLike } from './node-client'
 import { nodeEnv } from './node-env'
 import { resolveNodeBinary } from './node-path'
@@ -92,6 +93,8 @@ function harden(): void {
   })
 }
 
+const ASK_TIMEOUT_MS = 200_000
+
 function wireIpc(): void {
   ipcMain.handle('library:invoke', async (event, method: unknown, params: unknown) => {
     // Only our own window's top frame may talk to the node.
@@ -101,7 +104,8 @@ function wireIpc(): void {
     const checked = checkInvoke(method, params)
     if (!checked.ok) throw new Error(`Blocked: ${checked.reason}.`)
     try {
-      return await node.request(checked.method, checked.params)
+      // An answer runs a CLI model, which can take far longer than a local lookup (the node gives a locked job 180 s).
+      return await node.request(checked.method, checked.params, checked.method === 'local.ask' ? ASK_TIMEOUT_MS : undefined)
     } catch (e) {
       if (e instanceof RpcFailure) throw new Error(e.message, { cause: e })
       throw new Error('The local node is not available.', { cause: e })
@@ -117,7 +121,56 @@ function wireIpc(): void {
     }
     else win.close()
   })
+  ipcMain.handle('library:workspace', async (event, action: unknown): Promise<WorkspaceInfo | null> => {
+    if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) throw new Error('Blocked: unknown sender.')
+    if (!isWorkspaceAction(action)) throw new Error('Blocked: unknown workspace action.')
+    let path: string | undefined
+    if (action === 'pick') {
+      const r = await dialog.showOpenDialog(win, { title: 'Open folder', properties: ['openDirectory'] })
+      path = r.canceled ? undefined : r.filePaths[0]
+    } else {
+      // Development runs may name the folder up front; an installed app reopens the member's last choice.
+      path = (isDev ? process.env['LIBRARY_DEV_WORKSPACE'] : undefined) || lastWorkspace()
+    }
+    if (!path || !isAbsolute(path) || !isDir(path)) return null
+    try {
+      const info = (await node.request('local.workspace.open', { path })) as WorkspaceInfo
+      rememberWorkspace(info.root)
+      return info
+    } catch (e) {
+      if (e instanceof RpcFailure) throw new Error(e.message, { cause: e })
+      throw new Error('The local node is not available.', { cause: e })
+    }
+  })
   node.on('status', (status: string) => win?.webContents.send('library:node-status', status))
+  // Only the notifications the renderer handles are passed on.
+  node.on('notification', (name: unknown, params: unknown) => {
+    if (isNodeEvent(name)) win?.webContents.send('library:node-event', name, params)
+  })
+}
+
+const workspaceFile = () => join(app.getPath('userData'), 'workspace.json')
+function lastWorkspace(): string | undefined {
+  try {
+    const v = JSON.parse(readFileSync(workspaceFile(), 'utf8')) as { root?: unknown }
+    return typeof v.root === 'string' ? v.root : undefined
+  } catch {
+    return undefined
+  }
+}
+function rememberWorkspace(root: string): void {
+  try {
+    writeFileSync(workspaceFile(), JSON.stringify({ root }))
+  } catch {
+    // Not remembering the folder only means asking again next time.
+  }
+}
+function isDir(p: string): boolean {
+  try {
+    return statSync(p).isDirectory()
+  } catch {
+    return false
+  }
 }
 
 const single = app.requestSingleInstanceLock()

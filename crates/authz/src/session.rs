@@ -30,9 +30,7 @@ pub struct SessionService {
     signer: TokenSigner,
 }
 
-fn db_err(e: sqlx::Error) -> LibraryError {
-    // The cause is logged by the caller's tracing layer; nothing from the database reaches the client.
-    let _ = e;
+fn db_err(_: sqlx::Error) -> LibraryError {
     LibraryError::internal()
 }
 

@@ -1,0 +1,251 @@
+{
+ "docs": [
+  {
+   "id": "f01",
+   "text": "The checkout page times out for customers in Europe after the CDN change"
+  },
+  {
+   "id": "f02",
+   "text": "Ana opened pull request 482 to fix the checkout timeout"
+  },
+  {
+   "id": "f03",
+   "text": "Omar merged the billing export pull request"
+  },
+  {
+   "id": "f04",
+   "text": "Acme Corporation renewal is at risk because their champion left"
+  },
+  {
+   "id": "f05",
+   "text": "The Q3 revenue forecast was cut by 8 percent"
+  },
+  {
+   "id": "f06",
+   "text": "Priya owns the onboarding redesign project"
+  },
+  {
+   "id": "f07",
+   "text": "The mobile release depends on the auth service upgrade"
+  },
+  {
+   "id": "f08",
+   "text": "The payments migration is blocked by the vendor API outage"
+  },
+  {
+   "id": "f09",
+   "text": "Launch of the analytics dashboard moved to March 12"
+  },
+  {
+   "id": "f10",
+   "text": "Ben was assigned the search performance issue"
+  },
+  {
+   "id": "f11",
+   "text": "Globex signed a three year contract for the enterprise plan"
+  },
+  {
+   "id": "f12",
+   "text": "The data warehouse migration finished on Friday"
+  },
+  {
+   "id": "f13",
+   "text": "Support tickets about login loops doubled this week"
+  },
+  {
+   "id": "f14",
+   "text": "Cleo approved the new pricing page copy"
+  },
+  {
+   "id": "f15",
+   "text": "Security review found the admin API lacks rate limiting"
+  },
+  {
+   "id": "f16",
+   "text": "Initech asked for SSO with Okta before renewing"
+  },
+  {
+   "id": "f17",
+   "text": "Dev closed the experiment with the new markdown parser"
+  },
+  {
+   "id": "f18",
+   "text": "The hiring plan adds two backend engineers in Q4"
+  },
+  {
+   "id": "f19",
+   "text": "Customer churn rose in the SMB segment last month"
+  },
+  {
+   "id": "f20",
+   "text": "The design system now has a dark theme"
+  },
+  {
+   "id": "e01",
+   "text": "Acme Corporation customer since 2021, enterprise plan"
+  },
+  {
+   "id": "e02",
+   "text": "Globex Inc customer in manufacturing"
+  },
+  {
+   "id": "e03",
+   "text": "Initech customer, mid market"
+  },
+  {
+   "id": "e04",
+   "text": "Onboarding redesign project for new workspace setup"
+  },
+  {
+   "id": "e05",
+   "text": "Payments migration project moving to the new processor"
+  },
+  {
+   "id": "s01",
+   "text": "Customers: Acme renewal at risk, Globex expansion signed, Initech requires SSO"
+  },
+  {
+   "id": "s02",
+   "text": "Engineering: checkout timeout fix in review, auth upgrade blocking mobile release"
+  },
+  {
+   "id": "s03",
+   "text": "Finance: Q3 forecast reduced, SMB churn rising"
+  }
+ ],
+ "queries": [
+  {
+   "query": "why is the checkout slow in europe",
+   "relevant": [
+    "f01",
+    "f02"
+   ]
+  },
+  {
+   "query": "checkout timeout fix",
+   "relevant": [
+    "f02",
+    "f01"
+   ]
+  },
+  {
+   "query": "acme renewal risk",
+   "relevant": [
+    "f04",
+    "e01",
+    "s01"
+   ]
+  },
+  {
+   "query": "who owns onboarding redesign",
+   "relevant": [
+    "f06",
+    "e04"
+   ]
+  },
+  {
+   "query": "what is blocking the payments migration",
+   "relevant": [
+    "f08",
+    "e05"
+   ]
+  },
+  {
+   "query": "mobile release dependency",
+   "relevant": [
+    "f07",
+    "s02"
+   ]
+  },
+  {
+   "query": "analytics dashboard launch date",
+   "relevant": [
+    "f09"
+   ]
+  },
+  {
+   "query": "search performance assignee",
+   "relevant": [
+    "f10"
+   ]
+  },
+  {
+   "query": "globex contract",
+   "relevant": [
+    "f11",
+    "e02",
+    "s01"
+   ]
+  },
+  {
+   "query": "data warehouse migration status",
+   "relevant": [
+    "f12"
+   ]
+  },
+  {
+   "query": "login loop tickets",
+   "relevant": [
+    "f13"
+   ]
+  },
+  {
+   "query": "pricing page copy approval",
+   "relevant": [
+    "f14"
+   ]
+  },
+  {
+   "query": "admin API rate limiting security",
+   "relevant": [
+    "f15"
+   ]
+  },
+  {
+   "query": "initech sso okta",
+   "relevant": [
+    "f16",
+    "e03",
+    "s01"
+   ]
+  },
+  {
+   "query": "markdown parser experiment",
+   "relevant": [
+    "f17"
+   ]
+  },
+  {
+   "query": "hiring plan backend engineers",
+   "relevant": [
+    "f18"
+   ]
+  },
+  {
+   "query": "smb churn",
+   "relevant": [
+    "f19",
+    "s03"
+   ]
+  },
+  {
+   "query": "dark theme design system",
+   "relevant": [
+    "f20"
+   ]
+  },
+  {
+   "query": "q3 forecast",
+   "relevant": [
+    "f05",
+    "s03"
+   ]
+  },
+  {
+   "query": "billing export merged",
+   "relevant": [
+    "f03"
+   ]
+  }
+ ]
+}

@@ -54,3 +54,11 @@ rls:
 # Drop leftover test databases (a test that is killed cannot clean up after itself)
 clean-test-dbs:
     bash scripts/clean-test-dbs.sh
+
+# Run a local server with development sign-in (Postgres in a container)
+serve:
+    bash scripts/dev-server.sh
+
+# Run the desktop app on Linux against the local server
+app:
+    bash scripts/dev-app.sh

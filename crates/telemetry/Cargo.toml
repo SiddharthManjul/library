@@ -20,7 +20,5 @@ serde_json.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-regex.workspace = true
 library-testkit = { path = "../testkit" }
 tokio.workspace = true
-anyhow.workspace = true

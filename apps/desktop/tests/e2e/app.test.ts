@@ -55,7 +55,7 @@ describe('library desktop', () => {
     expect(probe.require).toBe('undefined')
     expect(probe.process).toBe('undefined')
     expect(probe.ipc).toBe('undefined')
-    expect(probe.bridgeKeys).toEqual(['invoke', 'onNodeStatus', 'platform', 'previewShell', 'windowControl'])
+    expect(probe.bridgeKeys).toEqual(['invoke', 'onNodeEvent', 'onNodeStatus', 'platform', 'previewShell', 'windowControl', 'workspace'])
   })
 
   it('blocks methods that are not on the allowlist, and talks to the node for those that are', async () => {

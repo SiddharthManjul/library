@@ -19,6 +19,10 @@ pub struct TestDb {
     pub vault: PgPool,
     /// Sign-in and session code only.
     pub auth: PgPool,
+    /// Webhook route lookup only.
+    pub ingest: PgPool,
+    /// Relay router only.
+    pub relay: PgPool,
     server: PgPool,
 }
 
@@ -88,6 +92,8 @@ impl TestDb {
             sequencer: pool(&url_for("app_sequencer", "sequencer_dev_pw", &name))?,
             vault: pool(&url_for("app_vault", "vault_dev_pw", &name))?,
             auth: pool(&url_for("app_auth", "auth_dev_pw", &name))?,
+            ingest: pool(&url_for("app_ingest", "ingest_dev_pw", &name))?,
+            relay: pool(&url_for("app_relay", "relay_dev_pw", &name))?,
             owner,
             name,
             server,
@@ -102,6 +108,8 @@ impl TestDb {
         self.sequencer.close().await;
         self.vault.close().await;
         self.auth.close().await;
+        self.ingest.close().await;
+        self.relay.close().await;
         sqlx::query(sql!(
             "DROP DATABASE IF EXISTS \"{}\" WITH (FORCE)",
             self.name

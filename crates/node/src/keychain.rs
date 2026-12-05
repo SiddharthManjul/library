@@ -131,18 +131,29 @@ impl DevFileStore {
 #[cfg(debug_assertions)]
 impl SecretStore for DevFileStore {
     fn get(&self, name: &str) -> Result<Option<Zeroizing<Vec<u8>>>, KeychainError> {
-        Ok(self
-            .read()
-            .get(name)
-            .map(|v| Zeroizing::new(v.clone().into_bytes())))
+        use base64::Engine;
+        // Binary secrets (device keys) are stored as `b64:<base64>`; text (sessions) as is.
+        Ok(self.read().get(name).map(|v| match v.strip_prefix("b64:") {
+            Some(b) => Zeroizing::new(
+                base64::engine::general_purpose::STANDARD
+                    .decode(b)
+                    .unwrap_or_default(),
+            ),
+            None => Zeroizing::new(v.clone().into_bytes()),
+        }))
     }
 
     fn set(&self, name: &str, secret: &[u8]) -> Result<(), KeychainError> {
         let mut m = self.read();
-        m.insert(
-            name.to_string(),
-            String::from_utf8(secret.to_vec()).map_err(|_| KeychainError::Malformed)?,
-        );
+        use base64::Engine;
+        let value = match std::str::from_utf8(secret) {
+            Ok(t) if !t.starts_with("b64:") => t.to_string(),
+            _ => format!(
+                "b64:{}",
+                base64::engine::general_purpose::STANDARD.encode(secret)
+            ),
+        };
+        m.insert(name.to_string(), value);
         self.write(&m)
     }
 

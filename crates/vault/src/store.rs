@@ -164,3 +164,23 @@ impl Vault {
         Ok(report)
     }
 }
+
+impl library_core::SecretReader for Vault {
+    fn read<'a>(
+        &'a self,
+        ctx: &'a library_core::RequestCtx,
+        secret_id: Uuid,
+    ) -> library_core::BoxFuture<'a, Result<Zeroizing<Vec<u8>>, LibraryError>> {
+        Box::pin(async move { self.get(ctx.tenant_id, SecretId(secret_id)).await })
+    }
+}
+
+impl library_core::SecretWriter for Vault {
+    fn write<'a>(
+        &'a self,
+        ctx: &'a library_core::RequestCtx,
+        plaintext: &'a [u8],
+    ) -> library_core::BoxFuture<'a, Result<Uuid, LibraryError>> {
+        Box::pin(async move { Ok(self.put(ctx.tenant_id, plaintext).await?.0) })
+    }
+}

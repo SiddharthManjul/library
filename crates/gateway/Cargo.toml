@@ -25,12 +25,6 @@ time.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
-library-authz = { path = "../authz" }
-library-vault = { path = "../vault" }
-tracing-subscriber.workspace = true
-futures-util.workspace = true
-ed25519-dalek.workspace = true
 library-testkit = { path = "../testkit" }
 library-audit = { path = "../audit" }
 tokio-tungstenite.workspace = true
-anyhow.workspace = true

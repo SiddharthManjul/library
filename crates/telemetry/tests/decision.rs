@@ -151,5 +151,4 @@ async fn tenants_cannot_see_or_change_each_others_decisions_and_nothing_can_be_e
     // pool before the pool is closed: closing a pool waits for every connection to be returned.
     tx.rollback().await.unwrap();
     db.drop_db().await.unwrap();
-    let _ = b;
 }

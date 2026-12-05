@@ -4,10 +4,16 @@ import { contentSecurityPolicy, isAppUrl, isSafeExternalUrl } from '../../src/ma
 describe('content security policy', () => {
   it('is strict in production: no inline script, no network, no eval', () => {
     const csp = contentSecurityPolicy(false)
+    const directive = (name: string) => csp.split('; ').find((d) => d.startsWith(name + ' ')) ?? ''
     expect(csp).toContain("default-src 'none'")
     expect(csp).toContain("connect-src 'none'")
-    expect(csp).not.toContain('unsafe-inline')
+    expect(directive('script-src')).toBe("script-src 'self'")
+    expect(directive('worker-src')).toBe("worker-src 'self'")
+    // The editor and terminal inject <style> elements; inline styles are the one relaxation.
+    expect(csp.match(/unsafe-inline/g)).toHaveLength(1)
+    expect(directive('style-src')).toBe("style-src 'self' 'unsafe-inline'")
     expect(csp).not.toContain('unsafe-eval')
+    expect(csp).not.toContain('blob:')
     expect(csp).not.toMatch(/https?:/)
   })
 

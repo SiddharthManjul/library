@@ -4,7 +4,10 @@ export function contentSecurityPolicy(isDev: boolean, devOrigin = 'http://localh
   return [
     "default-src 'none'",
     `script-src 'self'${dev ? " 'unsafe-inline'" : ''}`,
-    "style-src 'self'" + (dev ? " 'unsafe-inline'" : ''),
+    // The code editor (Monaco) and the terminal (xterm) inject <style> elements and support no nonce, so
+    // styles may be inline. Scripts stay 'self' only; a style cannot run code.
+    "style-src 'self' 'unsafe-inline'",
+    "worker-src 'self'",
     "font-src 'self'",
     "img-src 'self' data:",
     `connect-src ${dev ? `'self' ${devOrigin} ${devOrigin.replace('http', 'ws')}` : "'none'"}`,

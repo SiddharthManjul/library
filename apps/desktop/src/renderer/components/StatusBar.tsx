@@ -1,5 +1,7 @@
 import { Icon } from '../icons/Icon'
 import type { NodeView } from '../node-session'
+import type { SyncView } from '../sync-status'
+import { ScopeBadge } from './SyncStatus'
 
 type Tone = 'good' | 'warn' | 'critical'
 
@@ -25,7 +27,7 @@ function linkLabel(v: NodeView): { text: string; tone: Tone } | null {
   }
 }
 
-export function StatusBar({ crumb, node }: { crumb: string[]; node: NodeView }) {
+export function StatusBar({ crumb, node, sync }: { crumb: string[]; node: NodeView; sync?: SyncView }) {
   const n = nodeLabel(node)
   const l = linkLabel(node)
   return (
@@ -44,6 +46,7 @@ export function StatusBar({ crumb, node }: { crumb: string[]; node: NodeView }) 
         </span>
       </div>
       <div className="statusbar-right">
+        {sync && l ? <ScopeBadge sync={sync} /> : null}
         {l ? (
           <span className={`status status-${l.tone}`} role="status">
             <span className="dot" aria-hidden="true" />

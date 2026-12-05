@@ -1,12 +1,22 @@
 [package]
 name = "library-relay"
-description = "Model relay: job queue, eligibility, sealed envelopes, result verification, change detection."
+description = "Model relay server side: job queue, eligibility, offers, claims, sealed envelopes, result checks, sampled re-runs."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish = false
-
 [lints]
 workspace = true
-
 [dependencies]
+library-core = { path = "../core" }
+library-authz = { path = "../authz" }
+library-protocol = { path = "../protocol" }
+library-quarantine = { path = "../quarantine" }
+base64.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+sqlx.workspace = true
+tokio.workspace = true
+ureq.workspace = true
+uuid.workspace = true
+zeroize.workspace = true

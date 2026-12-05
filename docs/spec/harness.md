@@ -72,9 +72,15 @@ flowchart TB
 
 ### Model access
 
-Library IDE ships no models of its own in v0. Local CLI mode is the primary way to work: members' own subscriptions run through the official CLIs installed on their machines, so those CLIs must be installed locally. API keys are the second way. Models on credit, sold by Library IDE, come later through the same router.
+Library IDE ships no models of its own in v0. Local CLI mode is the primary way to work. Members install the official CLIs on their own machines. API keys are the second way. Models on credit, sold by Library IDE, come later through the same router.
 
-- **Local CLI mode (primary):** the local node drives each provider's official CLI or SDK on the member's machine, the way T3 Code does: Codex, Claude Code, Grok Build, Kiro, OpenCode, Cursor and agents on the ACP registry. Library IDE never reads or forwards a subscription's login token; it starts the provider's own tool, which keeps the member inside that provider's terms.
+**One interface for coding agents.** Members choose a provider, model and available options in the same agent panel. The panel sends session requests to the Rust node. Each runner translates its provider’s events into common messages for text, tool activity, file changes, permission requests, errors and completion. Keep provider commands and protocol parsing in Rust. Show only controls the selected provider supports. A shared interface does not imply that sessions can move between providers.
+
+**Two meanings of harness.** A provider harness is a way to run one provider, such as an interactive coding session or a restricted extraction process. The Library harness is the shared Rust runtime planned for department work. It coordinates tasks, tools, checks and approvals. Supporting a coding session alone does not qualify a provider for restricted work. See ADR 0014.
+
+**Current coverage.** Kiro and Grok share the coding panel. Both the panel and the Rust node still name these providers explicitly. The target is for the panel to use capabilities reported by the node so another provider can use the same controls. The wider provider list and shared department runtime below describe the intended product.
+
+- **Local CLI mode (primary):** the local node drives each provider's official CLI or SDK on the member's machine. Target providers include Codex, Claude Code, Grok Build, Kiro, OpenCode, Cursor and agents on the ACP registry. Library IDE never reads or forwards a subscription's login token; it starts the provider's own tool, which keeps the member inside that provider's terms.
 - **API keys:** members or admins can add provider API keys. A personal key stays in the member's OS keychain and runs through the local node; a company key sits in the vault and runs through the gateway's model proxy.
 - **Models on credit (later):** Library IDE sells model usage on credit through the same router; the API-key budgets below become the base for it.
 - **Both at once:** CLIs and keys work independently and together. The router treats every connected CLI and key as a model source with its capabilities, limits and cost, and picks by task type, capability needed, data scope and remaining headroom. Every choice goes to the decision log.
@@ -82,7 +88,7 @@ Library IDE ships no models of its own in v0. Local CLI mode is the primary way 
 - **Usage meter:** local CLI runs have no budget. A meter shows use per member, provider, department and job type: runs, time, tokens where the CLI reports them, and how close each subscription is to its limits, including Claude's programmatic credit. It sits in Settings and the top bar.
 - **Brain work** (extraction, community summaries, briefs, God's eye answers, ambient proposals) runs through the model relay below, on members' local CLIs. A company API key, when set, lets the server take relay jobs too.
 - **Quality bar:** results must be no worse than Claude Code or Codex. Coding tasks go to the provider's own coding agent, whose harness is tuned for its models, wrapped in Library IDE's context, leases, approvals and evaluator. The coding agent keeps its own tools only within the member's permissions (see Security model: Coding agents' own tools). Other departments run on Library IDE's own harness.
-- **Where prompts come from:** internal prompts and harness patterns are studied from open-licensed projects: OpenAI Codex CLI (Apache-2.0), OpenCode (MIT), Gemini CLI (Apache-2.0), Cline (Apache-2.0), Goose (Apache-2.0), Aider (Apache-2.0), Pi, T3 Code (MIT) and Orca (MIT). Anything copied keeps its license notice; leaked prompts from closed products are never used.
+- **Where prompts come from:** internal prompts and harness patterns are studied from open-licensed projects: OpenAI Codex CLI (Apache-2.0), OpenCode (MIT), Gemini CLI (Apache-2.0), Cline (Apache-2.0), Goose (Apache-2.0), Aider (Apache-2.0), Pi and Orca (MIT). Anything copied keeps its license notice; leaked prompts from closed products are never used.
 - **From Orca** (Stably AI, YC W22, MIT): one git worktree per agent, several accounts per provider with usage tracking, a CLI that lets agents drive the IDE (open projects, create worktrees, post progress), comments on AI diffs sent back to the agent, and remote worktrees over SSH.
 
 ### Model relay

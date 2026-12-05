@@ -14,6 +14,8 @@ function bridge(over: Partial<LibraryBridge> & { session?: unknown; fail?: boole
       throw new Error('unexpected ' + m)
     }),
     onNodeStatus: () => () => undefined,
+    onNodeEvent: () => () => undefined,
+    workspace: vi.fn(async () => null),
     platform: 'linux',
     previewShell: false,
     windowControl: vi.fn(async () => undefined),

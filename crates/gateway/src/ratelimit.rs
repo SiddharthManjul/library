@@ -145,8 +145,4 @@ impl RateLimiter {
         b.tokens -= 1.0;
         Ok(())
     }
-
-    pub fn tracked_buckets(&self) -> usize {
-        self.buckets.lock().map_or(0, |m| m.len())
-    }
 }

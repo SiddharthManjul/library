@@ -20,11 +20,17 @@ const PATHS = {
   panelBottom: <><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M3.5 14.5h17" /></>,
   panelRight: <><rect x="3.5" y="4.5" width="17" height="15" rx="2" /><path d="M14.5 4.5v15" /></>,
   chevronDown: <path d="m6 9 6 6 6-6" />,
+  chevronRight: <path d="m9 6 6 6-6 6" />,
+  folder: <path d="M3.5 6.5a1 1 0 0 1 1-1h5l2 2h8a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z" />,
+  file: <><path d="M7 3.5h6.5l4 4V20.5H7z" /><path d="M13.5 3.5v4h4" /></>,
+  close: <path d="m7 7 10 10M17 7 7 17" />,
+  refresh: <><path d="M19 12a7 7 0 1 1-2.1-5" /><path d="M19 4.5v4h-4" /></>,
+  plus: <path d="M12 5v14M5 12h14" />,
+  stop: <rect x="7" y="7" width="10" height="10" rx="1.5" />,
+  send: <path d="M4.5 12 20 4.5 15.5 20l-3-6.5z" />,
   terminal: <path d="m5 8 4 4-4 4M12 17h7" />,
   alert: <path d="M12 4 21 19H3zM12 10v4M12 16.5v.5" />,
   lock: <><rect x="5" y="11" width="14" height="9" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></>,
-  chat: <path d="M5 5h14v10h-9l-5 4z" />,
-  check: <><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></>,
 } satisfies Record<string, ReactNode>
 
 export type IconName = keyof typeof PATHS

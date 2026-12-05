@@ -86,3 +86,9 @@ impl Hub {
         self.devices.lock().map_or(0, |m| m.len())
     }
 }
+
+impl library_core::PushSink for Hub {
+    fn push(&self, device: library_core::DeviceId, name: &str, payload: serde_json::Value) -> bool {
+        self.notify(device, name, payload)
+    }
+}

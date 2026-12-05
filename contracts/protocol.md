@@ -12,6 +12,8 @@ Every method declares who may call it, whether it names a scope the caller must 
 | --- | --- | --- | --- | --- | --- |
 | `node.info` | no sign-in | - | Starter | no | Node name, version, protocol version and platform |
 | `session.state` | no sign-in | - | Starter | no | Whether a member is signed in on this device |
+| `session.dev_sign_in` | no sign-in | - | Starter | yes | Development sign-in by email against a server started with LIBRARY_DEV_SIGNIN=1 (params: email, name) |
+| `session.sign_out` | no sign-in | - | Starter | yes | Sign out on this device: the session and tokens are removed from the keychain |
 | `remote.call` | any member | - | Starter | no | Forward one gateway method (params: method, params, idempotency_key); the node holds the session, so the app never sees a token or the network |
 | `local.ask` | any member | - | Starter | no | Answer from the replica, offline-capable, with citations |
 | `local.context` | any member | - | Starter | no | Cited slices from the replica for a run started by this member |
@@ -21,6 +23,20 @@ Every method declares who may call it, whether it names a scope the caller must 
 | `local.permissions.rules.list` | any member | - | Starter | no | Standing permission rules per project |
 | `local.permissions.rules.set` | any member | - | Starter | yes | Create or change a standing permission rule |
 | `local.permissions.rules.revoke` | any member | - | Starter | yes | Remove a standing permission rule |
+| `local.workspace.open` | any member | - | Starter | no | Open a folder as the project; called by the app's main process after the member picks it, never by the renderer |
+| `local.workspace.current` | any member | - | Starter | no | The open project's folder and name, or null |
+| `local.fs.list` | any member | - | Starter | no | One folder's entries inside the project (folders first; .git left out) |
+| `local.fs.read` | any member | - | Starter | no | A text file inside the project, up to 1 MiB |
+| `local.fs.write` | any member | - | Starter | no | Save a text file inside the project |
+| `local.terminal.open` | any member | - | Starter | no | Start the member's shell in the project folder; output arrives as terminal.output |
+| `local.terminal.input` | any member | - | Starter | no | Keystrokes or a paste for a terminal |
+| `local.terminal.resize` | any member | - | Starter | no | A terminal's new size in columns and rows |
+| `local.terminal.close` | any member | - | Starter | no | End a terminal's shell |
+| `local.agent.providers` | any member | - | Starter | no | The coding CLIs on this computer, their sign-in state and models |
+| `local.agent.start` | any member | - | Starter | no | Start a coding session (Kiro or Grok) in the project, with a model |
+| `local.agent.prompt` | any member | - | Starter | no | Send the member's message; the turn streams as agent.update |
+| `local.agent.cancel` | any member | - | Starter | no | Stop the current turn and withdraw its open questions |
+| `local.agent.close` | any member | - | Starter | no | End a coding session and its CLI |
 
 ## Node to gateway
 
@@ -101,6 +117,9 @@ Every method declares who may call it, whether it names a scope the caller must 
 | `connection.expired` | A plugin connection needs sign-in again |
 | `relay.offer` | A relay job this device may claim |
 | `permission.requested` | A coding agent asks for a permission (app link) |
+| `agent.update` | A coding session's text, tool calls, plan and turn end (app link) |
+| `terminal.output` | Output from a terminal, base64 (app link) |
+| `terminal.exited` | A terminal's shell ended (app link) |
 
 ## Errors
 

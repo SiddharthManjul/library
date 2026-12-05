@@ -459,7 +459,7 @@ async fn rate_limits_refuse_with_a_retry_hint_and_recover_over_time() {
 async fn an_expired_access_token_must_be_refreshed_and_only_by_its_own_device() {
     let e = env().await;
     let mut c = e.connect(false).await;
-    let mut other = e.connect(true).await;
+    let other = e.connect(true).await;
     let (refresh_token, other_refresh) = (c.pair.refresh.clone(), other.pair.refresh.clone());
     e.clock.advance_ms(16 * 60 * 1000);
     let r = e.call(&mut c, "plugins.catalog", json!({}), None).await;
@@ -515,7 +515,6 @@ async fn an_expired_access_token_must_be_refreshed_and_only_by_its_own_device() 
         e.sessions.refresh(&newest, e.clock_now()).await.is_err(),
         "the whole family died"
     );
-    let _ = &mut other;
     e.db.drop_db().await.unwrap();
 }
 

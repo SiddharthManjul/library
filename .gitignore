@@ -6,3 +6,4 @@ out
 *.log
 .DS_Store
 apps/desktop/tests/e2e/shots/
+.dev/

@@ -618,3 +618,50 @@ fn a_stored_session_never_prints_its_tokens() {
     let s = session("access-SECRET-value", "refresh-SECRET-value", 1);
     assert!(!format!("{s:?}").contains("SECRET"));
 }
+
+#[tokio::test]
+async fn an_offline_link_reconnects_with_growing_waits_and_stops_when_signed_out() {
+    let h = harness(Some(NOW + 900), true);
+    {
+        let mut s = h.script.lock().unwrap();
+        for _ in 0..3 {
+            s.connects.push_back(Err(ConnectErrorKind::Offline));
+        }
+    }
+    let _ = h.link.connect(NOW).await; // first failure: offline
+    assert_eq!(h.link.state().await, LinkState::Offline);
+    let waits: Arc<Mutex<Vec<Duration>>> = Arc::default();
+    let w = waits.clone();
+    let link = &h.link;
+    let driver = library_node::link::keep_connected(
+        link,
+        move |d| {
+            w.lock().unwrap().push(d);
+            async {}
+        },
+        || NOW,
+    );
+    // Runs until online, then until sign-out: sign out once it has been online for a moment.
+    let stop = async {
+        for _ in 0..200 {
+            if link.state().await == LinkState::Online {
+                link.sign_out().await;
+                return;
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(driver, stop) })
+        .await
+        .unwrap();
+    let waits = waits.lock().unwrap().clone();
+    // Two more failures, then a success: three backoff waits, each at least as long as the one before.
+    assert!(waits.len() >= 3, "{waits:?}");
+    assert!(
+        waits[0] >= Duration::from_secs(1)
+            && waits[1] >= Duration::from_secs(2)
+            && waits[2] >= Duration::from_secs(4),
+        "{waits:?}"
+    );
+    assert!(waits.iter().all(|d| *d <= Duration::from_secs(75)));
+}

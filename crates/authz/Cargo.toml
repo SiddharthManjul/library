@@ -23,7 +23,5 @@ sqlx.workspace = true
 
 [dev-dependencies]
 library-testkit = { path = "../testkit" }
-sqlx.workspace = true
 tokio.workspace = true
-uuid.workspace = true
 anyhow.workspace = true

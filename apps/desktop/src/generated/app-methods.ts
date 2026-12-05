@@ -4,6 +4,8 @@
 export const APP_METHODS = [
   "node.info",
   "session.state",
+  "session.dev_sign_in",
+  "session.sign_out",
   "remote.call",
   "local.ask",
   "local.context",
@@ -13,6 +15,20 @@ export const APP_METHODS = [
   "local.permissions.rules.list",
   "local.permissions.rules.set",
   "local.permissions.rules.revoke",
+  "local.workspace.open",
+  "local.workspace.current",
+  "local.fs.list",
+  "local.fs.read",
+  "local.fs.write",
+  "local.terminal.open",
+  "local.terminal.input",
+  "local.terminal.resize",
+  "local.terminal.close",
+  "local.agent.providers",
+  "local.agent.start",
+  "local.agent.prompt",
+  "local.agent.cancel",
+  "local.agent.close",
 ] as const;
 
 export type AppMethod = (typeof APP_METHODS)[number];
@@ -93,4 +109,7 @@ export const PUSH_EVENTS = [
   "connection.expired",
   "relay.offer",
   "permission.requested",
+  "agent.update",
+  "terminal.output",
+  "terminal.exited",
 ] as const;

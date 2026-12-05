@@ -6,6 +6,7 @@
 
 mod authorize;
 mod methods;
+pub mod relay;
 mod render;
 mod rpc;
 

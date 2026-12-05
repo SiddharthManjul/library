@@ -49,6 +49,10 @@ Two links, both JSON-RPC 2.0: the desktop app talks to its local node over stdio
 | `local.context` | Cited slices from the replica for a run started by this member |
 | `local.sync_status` | Per-scope sequence, root check and lag, shown in the app |
 | `local.runs` | Runs executing in this node, with steps and budgets |
+| `local.workspace.open`, `local.workspace.current` | The project folder for the programming workspace. Only the app's main process opens one, after the member picks it; every file path after that is relative to it, and nothing outside it is listed, read or written |
+| `local.fs.list`, `local.fs.read`, `local.fs.write` | The project's folders and text files, for the explorer and editor |
+| `local.terminal.open`, `.input`, `.resize`, `.close` | The member's own shell in a pseudo-terminal in the project folder; output arrives as `terminal.output` |
+| `local.agent.providers`, `.start`, `.prompt`, `.cancel`, `.close` | Coding sessions in the member's own CLIs (Kiro, Grok) over ACP; the turn streams as `agent.update`, and permission requests arrive as `permission.requested` and are answered with `local.permissions.decide` |
 | `remote.call` | Forwards one gateway method (`method`, `params`, `idempotency_key`) through the node's single connection, so the app never touches tokens or the network. Server-only methods and `session.refresh` are refused; the node manages its own session |
 
 **Rules:**

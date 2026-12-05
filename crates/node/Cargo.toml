@@ -10,7 +10,7 @@ publish = false
 workspace = true
 
 [dependencies]
-tokio = { workspace = true, features = ["sync", "net", "time", "io-util", "io-std"] }
+tokio = { workspace = true, features = ["sync", "net", "time", "io-util", "io-std", "process", "rt", "fs"] }
 tokio-tungstenite.workspace = true
 futures-util.workspace = true
 uuid.workspace = true
@@ -26,6 +26,11 @@ x25519-dalek.workspace = true
 zeroize.workspace = true
 keyring.workspace = true
 thiserror.workspace = true
-
-[dev-dependencies]
-anyhow.workspace = true
+sha2.workspace = true
+hex.workspace = true
+surrealdb.workspace = true
+chacha20poly1305.workspace = true
+library-quarantine = { path = "../quarantine" }
+base64.workspace = true
+portable-pty.workspace = true
+time.workspace = true

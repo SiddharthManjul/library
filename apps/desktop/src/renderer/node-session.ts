@@ -28,6 +28,8 @@ export function useNode(bridge: LibraryBridge): NodeView {
       }
     }
     void load()
+    // Sign-in and sign-out happen in the node; look again every few seconds so the screen follows.
+    const poll = setInterval(() => void load(), 3000)
     const off = bridge.onNodeStatus((s) => {
       if (s === 'ready') void load()
       else if (s === 'failed') setView({ phase: 'unavailable' })
@@ -35,6 +37,7 @@ export function useNode(bridge: LibraryBridge): NodeView {
     })
     return () => {
       live = false
+      clearInterval(poll)
       off()
     }
   }, [bridge])

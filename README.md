@@ -98,18 +98,18 @@ flowchart TB
 - **Plugins:** 30 standard plugins ship in v0 on official vendor MCP servers (GitHub, Slack, Google Workspace and 27 more), including the setup flow for plugins the customer connects with their own app (Google Workspace, Slack); users add any other server the standard MCP way. Full catalog under Plugins and connections.
 - **Events:** sensing must work with existing MCP servers, so neither we nor users adopt a new protocol. Until MCP Events is standard, we build our own adapter with SEP-3415 as the baseline.
 - **Guardrails:** coordination runs on hard limits, and sensitive departments get approval gates (see Design problems and resolutions, 4 and 5).
-- **Base:** the app starts from a fork of T3 Code and is modified on top of it.
+- **Design reference:** T3 Code informed the system design and the idea of controlling several coding agents from one interface. Library IDE has its own codebase, runtime and desktop app. Use T3 Code for reference only. See [ADR 0010](docs/decisions/0010-provider-runners-in-rust-with-no-fork-of-t3-code.md).
 - **Rinne V1:** nothing carries over; V1 is outdated and current open-source work is better. The product is branded **Library** (full name Library IDE); the Rinne name is retired.
-- **Programmer workspace:** no VS Code fork. The T3 Code fork stays the base, and VS Code-level editing comes from Monaco plus monaco-vscode-api.
+- **Programmer workspace:** Library’s desktop shell hosts Monaco. The full workspace design also calls for monaco-vscode-api.
 - **Extensions:** Open VSX plus our own registry (mirroring permitted extensions), with open replacements for Microsoft-only extensions such as Pylance and C/C++.
-- **Languages:** the server-side runtime is Rust, including the company brain (memory, context, knowledge base), conduction, orchestration, the synchronizer, the event adapter and access checks. The app stays TypeScript (T3 Code's Electron client, Monaco, team toolsets). T3 Code's per-machine Node server is not kept: its provider adapters are ported to Rust runners in the local node, so each machine runs one local process. The app talks to the local node over JSON-RPC on stdio, and the node talks to the server over JSON-RPC on WebSocket, with TypeScript types generated from the Rust types.
+- **Languages:** Rust implements the server, company brain, shared agent runtime, access checks, local node and provider runners. TypeScript implements the Electron and React interface. The desktop talks to one local Rust node over JSON-RPC on stdio. The node talks to the server over WebSocket. Shared protocol types originate in Rust.
 - **Database:** the server stores state only, all in Postgres (event log, state graph, deltas). SurrealDB runs embedded on each member's machine as a verified replica of their scopes, with local embeddings. Our own memory and distributed storage layer is designed with SurrealDB's Agent Memory and distributed storage engine as references (their published design, not their enterprise code).
 - **Sync:** blockchain-style without consensus: the server sequences numbered deltas per scope with state roots; replicas apply them in order, verify, and repair from snapshots. Clients propose, the server decides.
 - **Sandbox:** local-first (wasmtime plus QuickJS), server fallback; credentials stay on the server behind one dispatcher. Code Mode is built after v0.
 - **Volunteer compute:** teammates' machines can take verifiable deterministic jobs, but nothing depends on them; model work goes through the model relay.
 - **Ambient agents:** part of v0, built last. Server-side and ambient agents are limited to higher tiers.
 - **Infrastructure:** Oracle VPS behind Cloudflare (Tunnel, DNS, firewall, R2, Zero Trust Access); full list and design under Operations.
-- **Form factor, refined:** desktop app only (Electron, from T3 Code's desktop client). No web app and no remote or phone access: T3 Code's web serving, LAN and Tailscale access, T3 Connect tunnel and mobile pairing are removed from the fork.
+- **Form factor:** Library provides a desktop app only. Web serving, LAN access, tunnels for remote desktop access and mobile pairing are outside the product.
 - **Platforms (decided 26 Nov 2026):** Windows comes first because most companies run it, then Linux; macOS comes after v0. Windows 11 x64 is the minimum. Linux is x64 on Ubuntu LTS and Debian. Arm64 builds come later. See Platforms and packaging.
 - **Windows packaging (decided 26 Nov 2026):** the free route: an MSIX package published through the Microsoft Store, which signs it at no cost and delivers updates; Store developer accounts have no registration fee. Companies deploy it through Intune from the Store. Paid code signing for direct downloads waits until it is needed.
 - **Build sequence (decided 26 Nov 2026):** the build phases P0 to P10 below. The earlier hackathon delivery slices are folded into them (see Delivery slices).
@@ -157,7 +157,7 @@ Library IDE combines the jobs of tools like T3 Code, a VS Code-style IDE, Paper,
 
 ### Team tooling
 
-- **Programmers:** a VS Code-style IDE with agents built in, starting from T3 Code.
+- **Programmers:** a VS Code-style workspace with one interface for the supported coding agents.
 - **Designers:** a design canvas like Paper, with full agent integration.
 - **Marketers:** tools to create content and analyse it.
 - **Every other team:** its own toolset, on the same pattern.
@@ -166,7 +166,7 @@ Library IDE combines the jobs of tools like T3 Code, a VS Code-style IDE, Paper,
 
 ### Build-base findings
 
-- **T3 Code** is MIT-licensed and is a control surface for coding agents people already pay for (Claude Code, Codex, Cursor and others). It has an MCP server but no local-model support, and it is early-stage. It is not a code editor, so the programmer IDE also needs an editor component such as [Monaco](https://microsoft.github.io/monaco-editor/), the editor from VS Code. Upstream does not merge big features, so the fork carries its own maintenance. ([review](https://andrew.ooo/posts/t3-code-review-open-source-agent-control-surface/))
+- **T3 Code** is a [design reference](https://github.com/pingdotgg/t3code) for how one interface can present different coding agents. Library implements its own provider integration in Rust and uses [Monaco](https://microsoft.github.io/monaco-editor/) for editing.
 - **Paper** is a hosted product, not open source. Its canvas is real HTML and CSS and agents edit it through its [MCP server](https://paper.design/docs/mcp). Either integrate it as a plugin or build an HTML/CSS canvas of our own.
 - **n8n** cannot be embedded in a product without a paid Embed license under its Sustainable Use License ([FAQ](https://docs.n8n.io/n8n-community-license/community-license/license-faq)). The workflow layer needs a permissively licensed engine or our own.
 - **Canvas SDKs:** tldraw needs a license key in production ([docs](https://tldraw.dev/sdk-features/license-key)); Excalidraw is MIT.
@@ -216,7 +216,7 @@ v0 is a production-grade desktop product: a company connects its tools, the serv
 
 | In v0 | Designed here, built after v0 |
 | --- | --- |
-| Desktop app (T3 Code fork, Electron) for Windows 11 and Linux, Windows first | Programmer workspace (Monaco, monaco-vscode-api) |
+| Desktop app (Electron and React) for Windows 11 and Linux, Windows first | Programmer workspace (Monaco, monaco-vscode-api) |
 | Local node (Rust): sync client, SurrealDB replica, local embeddings, local retrieval, reranker | Code Mode scripts in the sandbox (local first, server fallback) |
 | Sign-in, tenants, departments, folds, scopes, plan tiers and entitlements | Volunteer compute on teammates' machines |
 | Core runtime (harness): conduction, orchestration, synchronizer, department skill packs, evaluator, advisor routing, tool search, budgets, traces, decision log | Local file indexing and desktop sensing |
@@ -286,7 +286,7 @@ The complete architecture:
 flowchart TB
   subgraph DEV["Member machine"]
     direction LR
-    APP["Desktop app<br/>Electron, T3 Code fork"]:::app
+    APP["Desktop app<br/>Electron, React, TypeScript"]:::app
     NODE["Local node<br/>Rust"]:::app
     REP[("SurrealDB replica<br/>own scopes, vectors")]:::store
     RET["Local retrieval<br/>+ reranker"]:::app
@@ -418,7 +418,7 @@ flowchart TB
 
 | Phase | Builds | Exit gate |
 | --- | --- | --- |
-| P0 Foundation | Repo and Rust workspace, Docker Compose, CI; migrations with forced row-level security; OAuth sign-in with PKCE; device registration and X25519 keys; `RequestCtx`; desktop shell from the T3 Code fork with sign-in | Row-level security isolation tests pass against real Postgres; sign-in works on Windows 11 and Linux |
+| P0 Foundation | Repo and Rust workspace, Docker Compose, CI; migrations with forced row-level security; OAuth sign-in with PKCE; device registration and X25519 keys; `RequestCtx`; Library desktop shell with sign-in | Row-level security isolation tests pass against real Postgres; sign-in works on Windows 11 and Linux |
 | P1 Trust core | Gateway (WSS JSON-RPC, entitlements, rate limits, typed errors); authz; vault with envelope encryption; hash-chained audit; tool registry schema with approval tiers; decision log; OpenTelemetry tracing | Audit chain verifier passes; log-redaction test finds no secret; every method rejects without role, scope or plan |
 | P2 Ingest and quarantine | GitHub and Slack webhooks; SEP-3415 adapter (webhook mode, poll fallback); signature checks and dedupe; quarantine reader with structured output; taint tags on everything derived from external text | Forged and replayed webhooks rejected; injection corpus produces no instruction-bearing output |
 | P3 Brain core | Model relay (locked-mode CLI runners, sealed envelopes, signed results); state projector with schema-checked extraction; entity resolution; bitemporal facts with provenance; sequencer with numbered deltas and state roots; snapshots to R2 | Replaying the event log gives identical state roots; extraction eval at its threshold |
@@ -440,14 +440,14 @@ The server is one Rust binary with one crate per component; each member's machin
 
 | Component | Language | Owns | Talks to |
 | --- | --- | --- | --- |
-| Desktop app | TypeScript (Electron, T3 Code fork) | UI: God's eye, briefs, sign-off inbox, tasks, proposals, connections, tool approvals, scope badge, previews, sync status | Local node over JSON-RPC on stdio; never holds tokens |
+| Desktop app | TypeScript (Electron, React) | UI: God's eye, briefs, sign-off inbox, tasks, proposals, connections, tool approvals, scope badge, previews, sync status | Local node over JSON-RPC on stdio; never holds tokens |
 | Local node | Rust | Session in the OS keychain (`keyring`), the one WebSocket to the gateway, sync, local retrieval | Gateway over WSS (JSON-RPC 2.0); desktop app |
 | Sync client | Rust (in local node) | Applies ordered deltas per scope, verifies state roots, loads snapshots, repairs gaps | Sequencer |
 | Local replica | SurrealDB embedded | Scope partitions of the state graph, encrypted with server-issued scope keys | Sync client, local retrieval |
 | Local embeddings | Rust (`ort` with a small open embedding model) | Embeds replica content; vectors never leave the machine in v0 | Local replica |
 | Local retrieval | Rust (in local node) | Hybrid full-text, vector and graph search plus a local cross-encoder reranker over the member's scopes | Local replica, harness context requests |
 | Relay worker | Rust (in local node) | Claims model relay jobs for the member's scopes, runs them on the member's local CLIs in locked mode, keeps a warm session per scope and provider, signs results | Relay router, local CLIs |
-| Provider runners | Rust (in local node) | Rust ports of T3 Code's TypeScript provider adapters: start each official CLI (Codex, Claude Code, Grok Build, Kiro, OpenCode, Cursor, ACP agents), stream their events, resume sessions, apply the member's permissions and report usage to the meter | Harness, relay worker, usage meter |
+| Provider runners | Rust (in local node) | Library runners start each official CLI (Codex, Claude Code, Grok Build, Kiro, OpenCode, Cursor, ACP agents), stream their events, resume sessions, apply the member's permissions and report usage to the meter | Harness, relay worker, usage meter |
 | Sandbox host (after v0) | Rust (wasmtime running QuickJS) | Runs Code Mode scripts with no network or files; only exit is the dispatcher | Dispatcher |
 | Job worker (after v0) | Rust | Claims verifiable jobs (parse, chunk, embed) for scopes the member can access | Job queue |
 
@@ -552,7 +552,7 @@ flowchart TB
   classDef gate fill:#ffffff,stroke:#111827,color:#111827,stroke-width:2px
 ```
 
-- **Process model:** the Electron main process starts the local node as a child process and talks to it over stdio; the renderer has `contextIsolation` and `sandbox` on, `nodeIntegration` off, a strict content security policy and no remote content. T3 Code's bundled Node WebSocket server is removed; its provider adapters become Rust provider runners inside the local node, so no local port is opened.
+- **Process model:** the Electron main process starts the local node as a child process and talks to it over stdio; the renderer has `contextIsolation` and `sandbox` on, `nodeIntegration` off, a strict content security policy and no remote content. The Rust node owns provider processes. Desktop communication needs no local listening port.
 - **Session:** tokens and the device's private keys (X25519 for sealing, Ed25519 for signing) are stored only in the OS keychain through `keyring`: Windows Credential Manager on Windows, the Secret Service (GNOME Keyring or KWallet) on Linux. The node loads a key into memory only to use it and zeroises it afterwards. The keychain protects keys per OS user, so any process running as that user can read them; the threat model assumes the member's own account is not compromised. Access tokens refresh in the node.
 - **Replica:** one SurrealDB database per scope inside a tenant namespace, so a scope can be wiped or re-keyed alone.
 - **Local retrieval:** members' questions about their own scopes run here, offline-capable; the harness can also request a context slice from a member's node when that member is the requester.
@@ -997,9 +997,15 @@ flowchart TB
 
 ### Model access
 
-Library IDE ships no models of its own in v0. Local CLI mode is the primary way to work: members' own subscriptions run through the official CLIs installed on their machines, so those CLIs must be installed locally. API keys are the second way. Models on credit, sold by Library IDE, come later through the same router.
+Library IDE ships no models of its own in v0. Local CLI mode is the primary way to work. Members install the official CLIs on their own machines. API keys are the second way. Models on credit, sold by Library IDE, come later through the same router.
 
-- **Local CLI mode (primary):** the local node drives each provider's official CLI or SDK on the member's machine, the way T3 Code does: Codex, Claude Code, Grok Build, Kiro, OpenCode, Cursor and agents on the ACP registry. Library IDE never reads or forwards a subscription's login token; it starts the provider's own tool, which keeps the member inside that provider's terms.
+**One interface for coding agents.** Members choose a provider, model and available options in the same agent panel. The panel sends session requests to the Rust node. Each runner translates its provider’s events into common messages for text, tool activity, file changes, permission requests, errors and completion. Keep provider commands and protocol parsing in Rust. Show only controls the selected provider supports. A shared interface does not imply that sessions can move between providers.
+
+**Two meanings of harness.** A provider harness is a way to run one provider, such as an interactive coding session or a restricted extraction process. The Library harness is the shared Rust runtime planned for department work. It coordinates tasks, tools, checks and approvals. Supporting a coding session alone does not qualify a provider for restricted work. See ADR 0014.
+
+**Current coverage.** Kiro and Grok share the coding panel. Both the panel and the Rust node still name these providers explicitly. The target is for the panel to use capabilities reported by the node so another provider can use the same controls. The wider provider list and shared department runtime below describe the intended product.
+
+- **Local CLI mode (primary):** the local node drives each provider's official CLI or SDK on the member's machine. Target providers include Codex, Claude Code, Grok Build, Kiro, OpenCode, Cursor and agents on the ACP registry. Library IDE never reads or forwards a subscription's login token; it starts the provider's own tool, which keeps the member inside that provider's terms.
 - **API keys:** members or admins can add provider API keys. A personal key stays in the member's OS keychain and runs through the local node; a company key sits in the vault and runs through the gateway's model proxy.
 - **Models on credit (later):** Library IDE sells model usage on credit through the same router; the API-key budgets below become the base for it.
 - **Both at once:** CLIs and keys work independently and together. The router treats every connected CLI and key as a model source with its capabilities, limits and cost, and picks by task type, capability needed, data scope and remaining headroom. Every choice goes to the decision log.
@@ -1007,7 +1013,7 @@ Library IDE ships no models of its own in v0. Local CLI mode is the primary way 
 - **Usage meter:** local CLI runs have no budget. A meter shows use per member, provider, department and job type: runs, time, tokens where the CLI reports them, and how close each subscription is to its limits, including Claude's programmatic credit. It sits in Settings and the top bar.
 - **Brain work** (extraction, community summaries, briefs, God's eye answers, ambient proposals) runs through the model relay below, on members' local CLIs. A company API key, when set, lets the server take relay jobs too.
 - **Quality bar:** results must be no worse than Claude Code or Codex. Coding tasks go to the provider's own coding agent, whose harness is tuned for its models, wrapped in Library IDE's context, leases, approvals and evaluator. The coding agent keeps its own tools only within the member's permissions (see Security model: Coding agents' own tools). Other departments run on Library IDE's own harness.
-- **Where prompts come from:** internal prompts and harness patterns are studied from open-licensed projects: OpenAI Codex CLI (Apache-2.0), OpenCode (MIT), Gemini CLI (Apache-2.0), Cline (Apache-2.0), Goose (Apache-2.0), Aider (Apache-2.0), Pi, T3 Code (MIT) and Orca (MIT). Anything copied keeps its license notice; leaked prompts from closed products are never used.
+- **Where prompts come from:** internal prompts and harness patterns are studied from open-licensed projects: OpenAI Codex CLI (Apache-2.0), OpenCode (MIT), Gemini CLI (Apache-2.0), Cline (Apache-2.0), Goose (Apache-2.0), Aider (Apache-2.0), Pi and Orca (MIT). Anything copied keeps its license notice; leaked prompts from closed products are never used.
 - **From Orca** (Stably AI, YC W22, MIT): one git worktree per agent, several accounts per provider with usage tracking, a CLI that lets agents drive the IDE (open projects, create worktrees, post progress), comments on AI diffs sent back to the agent, and remote worktrees over SSH.
 
 ### Model relay
@@ -1580,6 +1586,10 @@ Two links, both JSON-RPC 2.0: the desktop app talks to its local node over stdio
 | `local.context` | Cited slices from the replica for a run started by this member |
 | `local.sync_status` | Per-scope sequence, root check and lag, shown in the app |
 | `local.runs` | Runs executing in this node, with steps and budgets |
+| `local.workspace.open`, `local.workspace.current` | The project folder for the programming workspace. Only the app's main process opens one, after the member picks it; every file path after that is relative to it, and nothing outside it is listed, read or written |
+| `local.fs.list`, `local.fs.read`, `local.fs.write` | The project's folders and text files, for the explorer and editor |
+| `local.terminal.open`, `.input`, `.resize`, `.close` | The member's own shell in a pseudo-terminal in the project folder; output arrives as `terminal.output` |
+| `local.agent.providers`, `.start`, `.prompt`, `.cancel`, `.close` | Coding sessions in the member's own CLIs (Kiro, Grok) over ACP; the turn streams as `agent.update`, and permission requests arrive as `permission.requested` and are answered with `local.permissions.decide` |
 | `remote.call` | Forwards one gateway method (`method`, `params`, `idempotency_key`) through the node's single connection, so the app never touches tokens or the network. Server-only methods and `session.refresh` are refused; the node manages its own session |
 
 **Rules:**
@@ -1652,7 +1662,8 @@ flowchart TB
 
 - The runtime connects as `app_rw`, which is not the table owner and has no BYPASSRLS; every table uses FORCE ROW LEVEL SECURITY. Each transaction sets `app.tenant_id`, `app.user_id` and `app.scope_ids` with SET LOCAL, and policies check tenant and scope.
 - Migrations run as a separate owner role; the secrets table is readable only by the vault's own role and pool.
-- Four runtime roles, none of them the owner and none with BYPASSRLS: `app_rw` (everything the gateway does), `app_sequencer` (the only role that writes state tables), `app_vault` (the only role that reads secrets) and `app_auth` (sign-in, sessions and device registration, which run before any tenant context exists; it reaches only the sign-in tables and read-only views of memberships and tenants).
+- A scope belongs to one tenant, and the database enforces it: every row with a `scope_id` has a foreign key on `(tenant_id, scope_id)` to `scopes`, so a context that names one tenant and another tenant's scope cannot write anything.
+- Five runtime roles, none of them the owner and none with BYPASSRLS: `app_rw` (everything the gateway does), `app_sequencer` (the only role that writes state tables), `app_vault` (the only role that reads secrets), `app_auth` (sign-in, sessions and device registration, which run before any tenant context exists; it reaches only the sign-in tables and read-only views of memberships and tenants) and `app_ingest` (finds which tenant a webhook endpoint or due subscription belongs to before any tenant context exists; it can read `webhook_endpoints` and `event_subscriptions` and nothing else).
 - Access tokens are 15-minute Ed25519-signed envelopes verified by the gateway. A device registers by signing its tenant, user and X25519 key with its Ed25519 key, which proves it holds the key without sending it.
 - The brain's state lives in Postgres, so the same forced row-level security covers it; God's eye, briefs and summaries add the scope filter in code as well.
 - HR, legal and finance scopes can never join a fold. Cross-department work passes only the artifacts attached to the task, never a scope's context.
@@ -1976,7 +1987,7 @@ flowchart TB
 
 | Layer | Choice | Cost |
 | --- | --- | --- |
-| Desktop shell | Electron from the T3 Code fork; Windows 11 first, then Linux; macOS after v0 | Free |
+| Desktop shell | Library Electron app; Windows 11 first, then Linux; macOS after v0 | Free |
 | Local node | Rust: sync client, SurrealDB embedded replica, `ort` embeddings and reranker, harness, wasmtime plus QuickJS sandbox (after v0) | Free |
 | Server host | Oracle Cloud VPS (2 OCPU, 12 GB Arm), Ubuntu LTS, Docker Compose | Free |
 | Server runtime | One Rust binary (axum, Tokio, sqlx, rmcp, wasmtime) | Free |
@@ -2037,7 +2048,7 @@ library/
   plugins/         standard plugin catalog, setup kits (Slack manifest, Google gcloud script)
   evals/           eval suites and graders
   migrations/
-  apps/desktop/    T3 Code fork
+  apps/desktop/    Library desktop UI (Electron, React, TypeScript)
   deploy/          compose, cloudflared, pgbackrest, otel
 ```
 
@@ -2048,7 +2059,7 @@ Rule: the user's machine is a worker, never an authority. Local work goes back t
 | Work | Where | Why |
 | --- | --- | --- |
 | Coding agents (Claude Code, Codex, Cursor and others) through the local node's provider runners | Local | Users' own subscriptions pay for the model; repos and credentials stay on the machine |
-| Git, terminals, builds, tests, file operations | Local | Already how T3 Code works |
+| Git, terminals, builds, tests, file operations | Local | Uses the member’s workspace and local tools |
 | Parsing, chunking and embedding the user's own files | Local, server fallback | Moves the heaviest ingest work off our servers; raw files leave only when needed |
 | Code Mode sandbox for local tools | Local | Tool calls and intermediate data stay on the machine |
 | Desktop sensing the user opts into (file changes, app activity) | Local | Only the device can see it |
@@ -2111,7 +2122,7 @@ The application is only the interface. Everything that senses, plans and acts ru
 
 ```mermaid
 flowchart TB
-  subgraph APP[Library IDE desktop app on a T3 Code fork]
+  subgraph APP[Library IDE desktop app]
     T1[Programmer IDE]
     T2[Design canvas]
     T3[Marketing tools]
@@ -2174,7 +2185,7 @@ Everything up to a working alpha can be built for free; the first unavoidable co
 
 | Layer | Free choice | Paid only when |
 | --- | --- | --- |
-| App | T3 Code fork, Monaco, monaco-vscode-api, Excalidraw, Yjs (open source) | Never |
+| App | Electron, React, Monaco, monaco-vscode-api, Excalidraw, Yjs (open source) | Never |
 | Extensions | Public Open VSX registry | Own managed registry |
 | Runtime | Rust, Tokio, rmcp, wasmtime with QuickJS (after v0) | Never |
 | Databases | Postgres; SurrealDB Community (free in production) | SurrealDB Enterprise features |
@@ -2193,7 +2204,7 @@ Superseded on 26 Nov 2026: v0 is built in the build phases P0 to P10, not in hac
 | --- | --- |
 | 1. Company brain and God's eye: GitHub and Slack events through the SEP-3415 adapter into the brain, and a God's eye view of the product fold | P2 (ingest, SEP-3415 adapter, quarantine), P3 (brain core, relay), P8 (summaries, briefs, God's eye) |
 | 2. Cross-department task: programmer, designer and marketer agents in parallel, with the synchronizer, department sign-off and approval gates | P5 (harness, synchronizer), P7 (tasks, sign-off, approvals). Code Mode stays after v0, as decided |
-| 3. Programmer workspace: the T3 Code fork with Monaco, reading context from the brain | After v0. Coding agents, worktrees, diffs and the Home screen ship in v0 through P5; the Monaco editor follows v0 |
+| 3. Programmer workspace: Library’s desktop shell with Monaco, reading context from the brain | After v0. Coding agents, worktrees, diffs and the Home screen ship in v0 through P5; the Monaco editor follows v0 |
 
 The slices' production bar is part of the phases: one-command local setup and migrations (P0), scoped auth from day one (P0, P1), tracing (P1), tests on the critical paths (every phase's exit gate), credentials never inside a sandbox (P6 and after v0) and seeded demo data (P10). SurrealDB is never a container; it runs embedded in the local node.
 
@@ -2249,7 +2260,7 @@ About 30 sources were read for the harness, parallel work, the company brain, to
 8. **Access model:** how to partition agent memory and context by scope, which authorization model fits (role-based, attribute-based, relationship-based) and how cross-department sign-off is enforced before agents act.
 9. **MCP Events adapter:** the adapter design on the SEP-3415 baseline, covering servers without event support, deduplication, ordering, subscription renewal and untrusted event payloads.
 10. **Team toolsets:** build vs integrate for each team (editor, design canvas, content and analytics, workflows), and how God's eye computes its analysis.
-11. **T3 Code fork:** its architecture, how to extend it beyond coding and how to keep up with upstream.
+11. **Shared coding interface:** study how T3 Code presents different providers. Check each provider’s behavior against its official CLI or SDK and implement the integration in Rust.
 12. **Runtime:** hosted vs self-hosted, durable execution for long tasks and approvals, and the cost of continuous sensing per company.
 
 ## Research basis
@@ -2309,7 +2320,7 @@ Start with the two lab guides and the MAST failure paper, then go topic by topic
 | Proactiveness | [Beyond Reactivity](https://www.arxiv.org/abs/2510.19771v2) | How to measure proactive problem solving |
 | Events | [What are MCP Events](https://hookdeck.com/webhooks/guides/what-are-mcp-events), Hookdeck | SEP-3415 methods, delivery modes and security notes for the adapter |
 | Access | [RBAC isn't enough for AI agents](https://zuplo.com/blog/fine-grained-authz-ai-agents), Zuplo, and the [Zanzibar paper](https://research.google/pubs/pub48190/) | Relationship-based authorization for agents acting for people |
-| Base | [T3 Code repository](https://github.com/pingdotgg/t3code) | The fork's code and docs |
+| Design reference | [T3 Code repository](https://github.com/pingdotgg/t3code) | System design, provider behavior and a common coding interface |
 
 **Added 20 Nov 2026 (harness, brain, runtime and security research):**
 

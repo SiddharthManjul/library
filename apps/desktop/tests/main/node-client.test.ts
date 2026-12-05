@@ -35,6 +35,19 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('NodeClient', () => {
+  it('passes notifications on as events, never as answers to a request', async () => {
+    const c = new NodeClient(make)
+    const seen: unknown[] = []
+    c.on('notification', (name: string, params: unknown) => seen.push([name, params]))
+    c.start()
+    const r = c.request('local.fs.list', {}, 50_000)
+    const id = children[0]!.lastId()
+    children[0]!.say({ jsonrpc: '2.0', method: 'terminal.output', params: { id: 1, data: 'aGk=' } })
+    children[0]!.say(ok(id, { entries: [] }))
+    await expect(r).resolves.toEqual({ entries: [] })
+    expect(seen).toEqual([['terminal.output', { id: 1, data: 'aGk=' }]])
+    c.stop()
+  })
   it('matches responses to requests by id, in any order', async () => {
     const c = new NodeClient(make)
     c.start()

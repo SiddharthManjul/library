@@ -84,7 +84,13 @@ async fn rls_every_table_is_enabled_and_forced() -> anyhow::Result<()> {
 #[tokio::test]
 async fn rls_runtime_roles_cannot_bypass() -> anyhow::Result<()> {
     let (db, _fx, _t) = setup().await?;
-    for role in ["app_rw", "app_sequencer", "app_vault"] {
+    for role in [
+        "app_rw",
+        "app_sequencer",
+        "app_vault",
+        "app_ingest",
+        "app_relay",
+    ] {
         let (sup, bypass): (bool, bool) =
             sqlx::query_as("SELECT rolsuper, rolbypassrls FROM pg_roles WHERE rolname=$1")
                 .bind(role)
@@ -241,7 +247,7 @@ async fn rls_scoped_tables_filter_by_scope() -> anyhow::Result<()> {
     }
     // Pinned on purpose: adding a scoped table must be a conscious change to this number.
     assert_eq!(
-        checked, 18,
+        checked, 22,
         "scoped table count changed; check the new table has scope isolation"
     );
     db.drop_db().await
@@ -357,6 +363,7 @@ async fn rls_only_the_sequencer_writes_state_tables() -> anyhow::Result<()> {
         "playbook_items",
         "deltas",
         "snapshots",
+        "scope_heads",
     ] {
         let denied = exec_as(&db.app, &c, &format!("DELETE FROM \"{t}\"")).await;
         assert!(denied.is_err(), "{t}: app_rw must not write state tables");
@@ -467,5 +474,35 @@ async fn rls_append_only_tables_cannot_be_edited() -> anyhow::Result<()> {
             "{t}: must be append-only"
         );
     }
+    db.drop_db().await
+}
+
+#[tokio::test]
+async fn rls_every_scoped_row_belongs_to_its_scopes_tenant() -> anyhow::Result<()> {
+    let (db, fx, _t) = setup().await?;
+    // Every table with tenant_id and scope_id has a foreign key to scopes (tenant_id, id).
+    let missing: Vec<String> = sqlx::query_scalar(
+        "SELECT c.table_name::text FROM information_schema.columns c \
+         JOIN information_schema.columns k ON k.table_schema = c.table_schema AND k.table_name = c.table_name AND k.column_name = 'tenant_id' \
+         WHERE c.table_schema = 'public' AND c.column_name = 'scope_id' AND c.table_name <> 'scopes' \
+         AND NOT EXISTS (SELECT 1 FROM pg_constraint p WHERE p.conrelid = ('public.\"' || c.table_name || '\"')::regclass AND p.contype = 'f' \
+           AND p.confrelid = 'public.scopes'::regclass AND array_length(p.conkey, 1) = 2) ORDER BY 1",
+    )
+    .fetch_all(&db.admin)
+    .await?;
+    assert!(
+        missing.is_empty(),
+        "scoped tables without the tenant-scope key: {missing:?}"
+    );
+    // And it holds: tenant b cannot write a row into one of tenant a's scopes, even with that scope in its context.
+    let c = ctx(fx.b.id, fx.b.user, &[fx.a.scopes[0]]);
+    let r = exec_as(&db.app, &c, &format!(
+        "INSERT INTO webhook_endpoints (tenant_id, scope_id, source, route_key) VALUES ('{}', '{}', 'github', 'cross-tenant')",
+        fx.b.id, fx.a.scopes[0]
+    )).await;
+    assert!(
+        r.is_err(),
+        "a row naming tenant b and tenant a's scope must be refused"
+    );
     db.drop_db().await
 }

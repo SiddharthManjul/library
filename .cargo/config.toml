@@ -2,5 +2,7 @@
 xtask = "run --quiet -p library-xtask --"
 
 [env]
+# SurrealDB's query engine recurses deeply in debug builds; test threads need more than the 2 MiB default.
+RUST_MIN_STACK = "16777216"
 # ts-rs writes generated TypeScript here when the export tests run (`just types`).
 TS_RS_EXPORT_DIR = { value = "apps/desktop/src/generated", relative = true }

@@ -25,12 +25,27 @@ fn gateway_url() -> String {
     std::env::var("LIBRARY_GATEWAY_URL").unwrap_or_else(|_| "https://api.library.ide".to_string())
 }
 
-#[tokio::main]
-async fn main() {
+fn main() {
+    // The replica's SurrealDB engine needs deep stacks; 16 MiB per worker thread.
+    let rt = match tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .thread_stack_size(16 * 1024 * 1024)
+        .build()
+    {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("library-node: could not start: {e}");
+            std::process::exit(1);
+        }
+    };
+    rt.block_on(run());
+}
+
+async fn run() {
     // Secrets live in the OS keychain only. A keychain that cannot be read stops the node with a reason,
     // instead of starting as if nobody were signed in.
     let store = open_store();
-    let (link, mut pushes) = match Link::new(GatewayTransport::new(gateway_url()), store) {
+    let (link, mut pushes) = match Link::new(GatewayTransport::new(gateway_url()), store.clone()) {
         Ok(l) => l,
         Err(e) => {
             eprintln!("library-node: {}", e.message);
@@ -42,10 +57,45 @@ async fn main() {
     if link.identity().await.is_some() {
         let _ = link.connect(library_node::link::now_secs()).await;
     }
-    // Notifications are drained here until the app-side channel exists (P4).
-    tokio::spawn(async move { while pushes.recv().await.is_some() {} });
+    // Stay online while signed in: reconnect with backoff whenever the gateway drops.
+    {
+        let link = link.clone();
+        tokio::spawn(async move {
+            loop {
+                library_node::link::keep_connected(
+                    &link,
+                    tokio::time::sleep,
+                    library_node::link::now_secs,
+                )
+                .await;
+                // Signed out or update required: look again later, in case the member signs back in.
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            }
+        });
+    }
+    // Deltas and revocations wake the sync loop; other pushes are drained until their handlers exist.
+    let wake = Arc::new(tokio::sync::Notify::new());
+    {
+        let wake = wake.clone();
+        tokio::spawn(async move {
+            while let Some((name, _)) = pushes.recv().await {
+                if name == "sync.delta" || name == "scope.revoked" {
+                    wake.notify_one();
+                }
+            }
+        });
+    }
 
-    let node = Arc::new(Node::new(link));
+    let node = Arc::new(Node::new(link.clone()));
+    node.set_dev_sign_in(store.clone(), gateway_url()).await;
+    tokio::spawn(library_node::runtime::sync_loop(
+        link.clone(),
+        node.clone(),
+        store.clone(),
+        wake.clone(),
+    ));
+    tokio::spawn(library_node::runtime::find_ask_model(node.clone()));
+    wake.notify_one();
     if let Err(e) = node
         .serve(BufReader::new(tokio::io::stdin()), tokio::io::stdout())
         .await

@@ -24,10 +24,5 @@ thiserror.workspace = true
 
 [dev-dependencies]
 futures = "0.3"
-sha2.workspace = true
-hex.workspace = true
-ed25519-dalek.workspace = true
 library-testkit = { path = "../testkit" }
-library-authz = { path = "../authz" }
 tokio.workspace = true
-anyhow.workspace = true

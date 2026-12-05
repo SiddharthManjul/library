@@ -21,7 +21,8 @@ use tokio::{
 use crate::link::{Link, LinkState, Transport};
 
 /// A single message larger than this is refused, so a broken or hostile peer cannot exhaust memory.
-pub const MAX_LINE_BYTES: usize = 1024 * 1024;
+/// It fits a file the editor saves (`ide::workspace::MAX_WRITE_BYTES`) after JSON escaping.
+pub const MAX_LINE_BYTES: usize = 6 * 1024 * 1024;
 /// How long the app waits for the gateway before the call fails with a retryable error.
 pub const REMOTE_TIMEOUT: Duration = Duration::from_secs(20);
 /// At most this many requests run at once; more wait their turn.
@@ -29,6 +30,16 @@ const MAX_IN_FLIGHT: usize = 64;
 
 pub struct Node<T: Transport> {
     link: Arc<Link<T>>,
+    /// The opened replicas, once the node has unlocked them.
+    brain: tokio::sync::RwLock<Option<Arc<crate::brain::Brain>>>,
+    /// The locked, verified model `local.ask` answers with, when the member has one.
+    ask_model: tokio::sync::RwLock<Option<Arc<dyn library_core::QuarantineModel>>>,
+    /// Keychain and server address for development sign-in.
+    dev: tokio::sync::RwLock<Option<(Arc<dyn crate::keychain::SecretStore>, String)>>,
+    /// The programming workspace: project files, terminals and coding agents.
+    ide: Arc<crate::ide::Ide>,
+    /// Notifications for the app, taken by [`Node::serve`].
+    events: std::sync::Mutex<Option<mpsc::UnboundedReceiver<Value>>>,
 }
 
 /// The wire shape of a `remote.call` request's params.
@@ -60,7 +71,96 @@ fn to_result<V: serde::Serialize>(id: u64, v: &V) -> RpcResponse {
 
 impl<T: Transport> Node<T> {
     pub fn new(link: Arc<Link<T>>) -> Self {
-        Self { link }
+        let (tx, rx) = mpsc::unbounded_channel();
+        Self {
+            link,
+            brain: tokio::sync::RwLock::new(None),
+            ask_model: tokio::sync::RwLock::new(None),
+            dev: tokio::sync::RwLock::new(None),
+            ide: Arc::new(crate::ide::Ide::new(tx)),
+            events: std::sync::Mutex::new(Some(rx)),
+        }
+    }
+
+    pub async fn set_brain(&self, b: Arc<crate::brain::Brain>) {
+        *self.brain.write().await = Some(b);
+    }
+
+    pub async fn set_dev_sign_in(
+        &self,
+        store: Arc<dyn crate::keychain::SecretStore>,
+        gateway: String,
+    ) {
+        *self.dev.write().await = Some((store, gateway));
+    }
+
+    pub async fn set_ask_model(&self, m: Arc<dyn library_core::QuarantineModel>) {
+        *self.ask_model.write().await = Some(m);
+    }
+
+    async fn local(&self, id: u64, method: &str, p: &Value) -> RpcResponse {
+        let Some(brain) = self.brain.read().await.clone() else {
+            return RpcResponse::err(
+                id,
+                LibraryError::new(
+                    ErrorCode::Unavailable,
+                    "The local brain is still unlocking.",
+                ),
+            );
+        };
+        let cite = |s: &crate::brain::Slice| serde_json::json!({"id": s.id, "scope_id": s.scope.0, "kind": s.kind, "text": s.text, "source": s.source, "score": s.score});
+        match method {
+            "local.sync_status" => to_result(id, &brain.sync_status()),
+            "local.context" => {
+                let Some(q) = p["query"]
+                    .as_str()
+                    .filter(|q| !q.trim().is_empty() && q.len() <= 2000)
+                else {
+                    return RpcResponse::err(
+                        id,
+                        LibraryError::new(ErrorCode::InvalidParams, "A query is needed."),
+                    );
+                };
+                let k = p["k"].as_u64().unwrap_or(10).clamp(1, 50) as usize;
+                to_result(
+                    id,
+                    &serde_json::json!({"slices": brain.context(q, k).iter().map(cite).collect::<Vec<_>>(), "taint": "external"}),
+                )
+            }
+            _ => {
+                let Some(q) = p["question"]
+                    .as_str()
+                    .filter(|q| !q.trim().is_empty() && q.len() <= 2000)
+                else {
+                    return RpcResponse::err(
+                        id,
+                        LibraryError::new(ErrorCode::InvalidParams, "A question is needed."),
+                    );
+                };
+                let Some(model) = self.ask_model.read().await.clone() else {
+                    return RpcResponse::err(
+                        id,
+                        LibraryError::new(
+                            ErrorCode::Unavailable,
+                            "No verified model is set up for answers.",
+                        ),
+                    );
+                };
+                match brain.ask(q, model.as_ref()).await {
+                    Ok((answer, cited)) => to_result(
+                        id,
+                        &serde_json::json!({"answer": answer, "citations": cited.iter().map(cite).collect::<Vec<_>>(), "taint": "external"}),
+                    ),
+                    Err(_) => RpcResponse::err(
+                        id,
+                        LibraryError::new(
+                            ErrorCode::Unavailable,
+                            "No answer could be checked against its sources.",
+                        ),
+                    ),
+                }
+            }
+        }
     }
 
     /// Answers one request. Unknown methods, methods meant for another link and methods that need a
@@ -95,6 +195,46 @@ impl<T: Transport> Node<T> {
             ),
             "session.state" => to_result(id, &self.session_state().await),
             "remote.call" => self.remote(id, req.params).await,
+            "session.dev_sign_in" => {
+                let Some((store, base)) = self.dev.read().await.clone() else {
+                    return RpcResponse::err(
+                        id,
+                        LibraryError::new(
+                            ErrorCode::Unavailable,
+                            "Development sign-in is not set up.",
+                        ),
+                    );
+                };
+                let (email, name) = (
+                    req.params["email"].as_str().unwrap_or_default(),
+                    req.params["name"].as_str().unwrap_or_default(),
+                );
+                match crate::devsign::sign_in(&self.link, store.as_ref(), &base, email, name).await
+                {
+                    Ok(()) => to_result(id, &self.session_state().await),
+                    Err(e) => RpcResponse::err(id, e),
+                }
+            }
+            "session.sign_out" => {
+                self.ide.close_all();
+                self.link.sign_out().await;
+                *self.brain.write().await = None;
+                to_result(id, &self.session_state().await)
+            }
+            m @ ("local.sync_status" | "local.context" | "local.ask") => {
+                self.local(id, m, &req.params).await
+            }
+            m if m.starts_with("local.workspace.")
+                || m.starts_with("local.fs.")
+                || m.starts_with("local.terminal.")
+                || m.starts_with("local.agent.")
+                || m == "local.permissions.decide" =>
+            {
+                match self.ide.handle(m, &req.params).await {
+                    Ok(v) => RpcResponse::ok(id, v),
+                    Err(e) => RpcResponse::err(id, e),
+                }
+            }
             _ => RpcResponse::err(
                 id,
                 LibraryError::new(ErrorCode::Unavailable, "This is not available yet."),
@@ -157,14 +297,24 @@ impl<T: Transport> Node<T> {
         R: AsyncBufRead + AsyncRead + Unpin + Send,
         W: AsyncWrite + Unpin + Send + 'static,
     {
-        // One writer task, so concurrent responses never interleave inside a line.
+        // One writer task, so concurrent responses and notifications never interleave inside a line.
         let (tx, mut rx) = mpsc::channel::<RpcResponse>(MAX_IN_FLIGHT);
+        let mut events = self
+            .events
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
         let writer = tokio::spawn(async move {
             let mut out = output;
-            while let Some(resp) = rx.recv().await {
-                let Ok(mut line) = serde_json::to_vec(&resp) else {
-                    continue;
+            loop {
+                let line = tokio::select! {
+                    r = rx.recv() => match r {
+                        Some(resp) => serde_json::to_vec(&resp),
+                        None => break,
+                    },
+                    Some(e) = async { match events.as_mut() { Some(ev) => ev.recv().await, None => None } } => serde_json::to_vec(&e),
                 };
+                let Ok(mut line) = line else { continue };
                 line.push(b'\n');
                 if out.write_all(&line).await.is_err() || out.flush().await.is_err() {
                     break;

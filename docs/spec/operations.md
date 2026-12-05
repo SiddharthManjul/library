@@ -55,7 +55,7 @@ flowchart TB
 
 | Layer | Choice | Cost |
 | --- | --- | --- |
-| Desktop shell | Electron from the T3 Code fork; Windows 11 first, then Linux; macOS after v0 | Free |
+| Desktop shell | Library Electron app; Windows 11 first, then Linux; macOS after v0 | Free |
 | Local node | Rust: sync client, SurrealDB embedded replica, `ort` embeddings and reranker, harness, wasmtime plus QuickJS sandbox (after v0) | Free |
 | Server host | Oracle Cloud VPS (2 OCPU, 12 GB Arm), Ubuntu LTS, Docker Compose | Free |
 | Server runtime | One Rust binary (axum, Tokio, sqlx, rmcp, wasmtime) | Free |
@@ -116,6 +116,6 @@ library/
   plugins/         standard plugin catalog, setup kits (Slack manifest, Google gcloud script)
   evals/           eval suites and graders
   migrations/
-  apps/desktop/    T3 Code fork
+  apps/desktop/    Library desktop UI (Electron, React, TypeScript)
   deploy/          compose, cloudflared, pgbackrest, otel
 ```

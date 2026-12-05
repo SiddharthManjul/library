@@ -77,6 +77,29 @@ impl DeviceKeys {
         self.signing.sign(message).to_bytes()
     }
 
+    /// Opens a relay envelope sealed to this device for `job`.
+    pub fn open_envelope(
+        &self,
+        job: uuid::Uuid,
+        envelope: &[u8],
+    ) -> Option<zeroize::Zeroizing<Vec<u8>>> {
+        library_protocol::relay::open(&self.sealing, job, envelope).ok()
+    }
+
+    /// Adds this device's signature to a relay result.
+    pub fn sign_result(&self, result: serde_json::Value) -> Option<serde_json::Value> {
+        library_protocol::relay::sign_result(&self.signing, result).ok()
+    }
+
+    /// Keys from fixed seeds, for tests only.
+    #[doc(hidden)]
+    pub fn from_seeds(sealing: [u8; 32], signing: [u8; 32]) -> Self {
+        Self {
+            sealing: StaticSecret::from(sealing),
+            signing: SigningKey::from_bytes(&signing),
+        }
+    }
+
     /// The payload that registers this device for one tenant and user.
     pub fn registration(&self, tenant: TenantId, user: UserId) -> DeviceRegistration {
         let x25519_public = self.sealing_public();

@@ -420,3 +420,52 @@ async fn the_binary_speaks_the_protocol_over_real_pipes() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn local_methods_answer_from_the_brain_with_citations_and_say_when_it_is_not_ready() {
+    use library_node::brain::{Brain, Slice};
+    let r = rig(true).await;
+    let early = run(
+        &r.node,
+        req(1, "local.context", json!({"query": "payments"})).into_bytes(),
+    )
+    .await;
+    assert_eq!(
+        error_code(by_id(&early, 1)),
+        Some(ErrorCode::Unavailable),
+        "before unlock"
+    );
+    let id = uuid::Uuid::new_v4();
+    r.node
+        .set_brain(std::sync::Arc::new(Brain::from_slices(vec![Slice {
+            id,
+            scope: library_core::ScopeId::new(),
+            kind: "fact",
+            text: "The payments migration is blocked by the vendor outage".into(),
+            source: json!({"title": "Slack #payments"}),
+            score: 0.0,
+        }])))
+        .await;
+    let input = [
+        req(2, "local.context", json!({"query": "payments migration"})),
+        req(3, "local.context", json!({"query": ""})),
+        req(4, "local.sync_status", json!({})),
+        req(5, "local.ask", json!({"question": "what blocks payments"})),
+    ]
+    .concat();
+    let out = run(&r.node, input.into_bytes()).await;
+    let ctx = by_id(&out, 2).result.clone().unwrap();
+    assert_eq!(ctx["slices"][0]["id"], json!(id));
+    assert_eq!(ctx["slices"][0]["source"]["title"], "Slack #payments");
+    assert_eq!(
+        ctx["taint"], "external",
+        "answers from the brain are marked as external"
+    );
+    assert_eq!(error_code(by_id(&out, 3)), Some(ErrorCode::InvalidParams));
+    assert!(by_id(&out, 4).result.is_some());
+    assert_eq!(
+        error_code(by_id(&out, 5)),
+        Some(ErrorCode::Unavailable),
+        "no verified model set up"
+    );
+}
