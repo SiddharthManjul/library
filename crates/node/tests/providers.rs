@@ -19,6 +19,57 @@ fn fixture_json(name: &str) -> Value {
 }
 
 #[test]
+fn discovery_switch_covers_path_and_installer_directories() {
+    // Use child processes so parallel tests never share environment changes.
+    // The empty files stand in for installed CLIs. Nothing executes them.
+    if let Ok(expected) = std::env::var("LIBRARY_TEST_DISCOVERY") {
+        assert_eq!(kiro::binary().is_some(), expected == "visible");
+        assert_eq!(grok::binary().is_some(), expected == "visible");
+        return;
+    }
+    let home = Scratch::new().unwrap();
+    let bin = home.0.join("bin");
+    let kiro_dir = home.0.join(if cfg!(windows) {
+        "Kiro-Cli"
+    } else {
+        ".local/bin"
+    });
+    let grok_dir = home.0.join(".grok/bin");
+    for (dir, name) in [
+        (&bin, kiro::BINARY),
+        (&bin, grok::BINARY),
+        (&kiro_dir, kiro::BINARY),
+        (&grok_dir, grok::BINARY),
+    ] {
+        std::fs::create_dir_all(dir).unwrap();
+        std::fs::write(dir.join(name), []).unwrap();
+    }
+    for path in [&bin, &home.0] {
+        for disabled in [false, true] {
+            let mut child = std::process::Command::new(std::env::current_exe().unwrap());
+            child
+                .args([
+                    "--exact",
+                    "discovery_switch_covers_path_and_installer_directories",
+                ])
+                .env("PATH", path)
+                .env("HOME", &home.0)
+                .env("LOCALAPPDATA", &home.0)
+                .env("ProgramFiles", &home.0)
+                .env(
+                    "LIBRARY_TEST_DISCOVERY",
+                    if disabled { "hidden" } else { "visible" },
+                )
+                .env_remove("LIBRARY_DISABLE_PROVIDERS");
+            if disabled {
+                child.env("LIBRARY_DISABLE_PROVIDERS", "1");
+            }
+            assert!(child.status().unwrap().success());
+        }
+    }
+}
+
+#[test]
 fn kiro_models_come_from_its_own_list_with_the_default_marked() {
     let models = kiro::parse_models(&fixture("kiro_list_models.json"));
     assert_eq!(models.len(), 23);

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { electronTestEnv } from './provider-env'
 
 const root = resolve(__dirname, '../..')
 const target = resolve(root, '../../target/debug')
@@ -57,7 +58,7 @@ async function launch(s: Seed, keychainFile: string): Promise<Page> {
   app = await electron.launch({
     args: [join(root, 'out/main/index.js'), '--no-sandbox'],
     cwd: root,
-    env: { ...process.env, LIBRARY_NODE_PATH: nodeBin, LIBRARY_GATEWAY_URL: s.url, LIBRARY_DEV_KEYCHAIN_FILE: keychainFile },
+    env: { ...electronTestEnv(process.env), LIBRARY_NODE_PATH: nodeBin, LIBRARY_GATEWAY_URL: s.url, LIBRARY_DEV_KEYCHAIN_FILE: keychainFile },
   })
   const page = await app.firstWindow()
   await expect.poll(() => app!.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.isVisible() ?? false), { timeout: 15_000 }).toBe(true)

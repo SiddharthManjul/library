@@ -4,6 +4,7 @@ import { existsSync, mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core'
 import { afterEach, describe, expect, it } from 'vitest'
+import { electronTestEnv } from './provider-env'
 
 const root = resolve(__dirname, '../..')
 const exe = process.platform === 'win32' ? 'library-node.exe' : 'library-node'
@@ -22,7 +23,7 @@ async function launch(extraEnv: Record<string, string> = {}): Promise<Page> {
   app = await electron.launch({
     args: [join(root, 'out/main/index.js'), '--no-sandbox'],
     cwd: root,
-    env: { ...process.env, LIBRARY_NODE_PATH: nodeBin, ...extraEnv },
+    env: { ...electronTestEnv({ ...process.env, ...extraEnv }), LIBRARY_NODE_PATH: nodeBin },
   })
   const page = await app.firstWindow()
   // The window stays hidden until its first paint; interacting before that makes screenshots race.

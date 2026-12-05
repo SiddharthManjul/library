@@ -12,6 +12,12 @@ pub mod process;
 
 use serde::Serialize;
 
+/// Automated app launches must skip both PATH and installer-specific lookup.
+/// This can only make a real CLI unavailable. Scripted fixtures use explicit paths.
+pub fn discovery_disabled() -> bool {
+    std::env::var("LIBRARY_DISABLE_PROVIDERS").as_deref() == Ok("1")
+}
+
 /// The CLIs Library can drive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]

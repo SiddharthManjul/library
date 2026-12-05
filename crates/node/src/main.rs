@@ -94,7 +94,9 @@ async fn run() {
         store.clone(),
         wake.clone(),
     ));
-    tokio::spawn(library_node::runtime::find_ask_model(node.clone()));
+    if !library_node::providers::discovery_disabled() {
+        tokio::spawn(library_node::runtime::find_ask_model(node.clone()));
+    }
     wake.notify_one();
     if let Err(e) = node
         .serve(BufReader::new(tokio::io::stdin()), tokio::io::stdout())

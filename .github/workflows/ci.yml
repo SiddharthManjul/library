@@ -16,6 +16,7 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  LIBRARY_DISABLE_PROVIDERS: '1'
 
 # Every third-party action is pinned to a commit hash (the tag is in the comment). Renovate updates them.
 jobs:
@@ -87,12 +88,12 @@ jobs:
           cargo xtask contracts --check
       - name: real OS keychain (Windows Credential Manager)
         if: runner.os == 'Windows'
-        run: cargo nextest run -p library-node --run-ignored only
+        run: cargo nextest run -p library-node --test device_keys --run-ignored only --no-tests=fail -- --exact the_os_keychain_stores_and_returns_the_keys
       - name: real OS keychain (Linux Secret Service)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update && sudo apt-get install -y gnome-keyring dbus-x11
-          dbus-run-session -- bash -c 'echo -n ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null; cargo nextest run -p library-node --run-ignored only'
+          dbus-run-session -- bash -ec 'echo -n ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null; cargo nextest run -p library-node --test device_keys --run-ignored only --no-tests=fail -- --exact the_os_keychain_stores_and_returns_the_keys'
 
   desktop:
     name: desktop (${{ matrix.os }})
@@ -123,20 +124,15 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm lint
       - run: pnpm test
-      - run: pnpm build
-      - name: build the node the app starts
-        run: cargo build -p library-node
-        working-directory: .
       - name: end to end (Windows)
         if: runner.os == 'Windows'
-        run: pnpm exec vitest run --config vitest.e2e.config.ts tests/e2e/app.test.ts
-      - name: end to end (Linux, virtual display)
+        run: pnpm test:e2e tests/e2e/app.test.ts
+      - name: end to end and packaged layout (Linux, virtual display and Secret Service)
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update && sudo apt-get install -y xvfb
-          xvfb-run -a pnpm exec vitest run --config vitest.e2e.config.ts tests/e2e/app.test.ts
-      - name: package and test the installed layout (Linux)
-        if: runner.os == 'Linux'
-        run: |
-          pnpm package:dir
-          xvfb-run -a pnpm exec vitest run --config vitest.e2e.config.ts tests/e2e/packaged.test.ts
+          sudo apt-get update && sudo apt-get install -y xvfb gnome-keyring dbus-x11
+          dbus-run-session -- bash -ec '
+            echo -n ci | gnome-keyring-daemon --unlock --components=secrets >/dev/null
+            xvfb-run -a pnpm test:e2e tests/e2e/app.test.ts
+            xvfb-run -a pnpm test:e2e:packaged
+          '

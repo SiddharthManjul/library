@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, type ElectronApplication } from 'playwright-core'
 import { afterAll, describe, expect, it } from 'vitest'
+import { electronTestEnv } from './provider-env'
 
 const root = join(__dirname, '..', '..')
 const url = process.env['LIBRARY_DEMO_URL'] ?? 'http://127.0.0.1:8080'
@@ -32,7 +33,7 @@ describe('demo flow', () => {
     app = await electron.launch({
       args: [join(root, 'out/main/index.js'), '--no-sandbox'],
       cwd: root,
-      env: { ...process.env, LIBRARY_NODE_PATH: nodeBin, LIBRARY_GATEWAY_URL: url, LIBRARY_DEV_KEYCHAIN_FILE: join(dir, 'keychain.json'), LIBRARY_DATA_DIR: join(dir, 'data'), LIBRARY_DEV_ALLOW_UNENCRYPTED_DISK: '1' },
+      env: { ...electronTestEnv(process.env), LIBRARY_NODE_PATH: nodeBin, LIBRARY_GATEWAY_URL: url, LIBRARY_DEV_KEYCHAIN_FILE: join(dir, 'keychain.json'), LIBRARY_DATA_DIR: join(dir, 'data'), LIBRARY_DEV_ALLOW_UNENCRYPTED_DISK: '1' },
     })
     const page = await app.firstWindow()
     await page.getByLabel('Email').fill(`demo-${Date.now()}@demo.test`)

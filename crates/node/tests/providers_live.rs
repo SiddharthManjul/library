@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 //! Live checks against the real CLIs. They spend the member's own usage, so they are `#[ignore]`d:
-//!   cargo test -p library-node --test providers_live -- --ignored --test-threads=1
+//!   LIBRARY_LIVE_PROVIDERS=1 cargo test -p library-node --test providers_live -- --ignored --test-threads=1
 use library_node::providers::{
     Auth, Harness, grok, kiro,
     locked::{self, LockedJob},
@@ -8,6 +8,17 @@ use library_node::providers::{
 };
 use serde_json::json;
 use std::{path::Path, time::Duration};
+
+// A broad local --ignored run must never spend usage. Fail visibly instead of reporting a pass.
+fn require_live_opt_in() {
+    assert!(
+        std::env::var_os("CI").is_none()
+            && std::env::var_os("GITHUB_ACTIONS").is_none()
+            && std::env::var("LIBRARY_LIVE_PROVIDERS").as_deref() == Ok("1")
+            && !library_node::providers::discovery_disabled(),
+        "Live provider checks require explicit local opt-in. See RUNNING.md."
+    );
+}
 
 /// Every file under `root` that contains `needle`.
 fn files_containing(root: &Path, needle: &str) -> Vec<String> {
@@ -62,18 +73,21 @@ async fn no_trace(harness: Harness, model: &str, root: &str) {
 #[tokio::test]
 #[ignore = "spends the member's usage"]
 async fn kiro_leaves_no_trace_of_a_locked_job() {
+    require_live_opt_in();
     no_trace(Harness::KiroAcp, "claude-haiku-5.5", ".kiro").await;
 }
 
 #[tokio::test]
 #[ignore = "spends the member's usage"]
 async fn grok_leaves_no_trace_of_a_locked_job() {
+    require_live_opt_in();
     no_trace(Harness::GrokHeadless, "grok-4.7-build-fast", ".grok").await;
 }
 
 #[tokio::test]
 #[ignore = "needs the CLIs signed in"]
 async fn both_clis_report_status_models_and_efforts() {
+    require_live_opt_in();
     let k = kiro::status().await;
     assert!(
         k.installed && k.auth == Auth::SignedIn && k.models.len() >= 10,
@@ -104,6 +118,7 @@ async fn both_clis_report_status_models_and_efforts() {
 #[ignore = "spends the member's usage"]
 async fn ask_answers_from_local_slices_through_a_locked_provider_with_valid_citations() {
     use library_node::brain::{Brain, Slice};
+    require_live_opt_in();
     let scope = library_core::ScopeId::new();
     let s = |t: &str| Slice {
         id: uuid::Uuid::new_v4(),

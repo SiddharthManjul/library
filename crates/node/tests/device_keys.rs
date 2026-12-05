@@ -66,7 +66,7 @@ fn forgetting_removes_the_keys() {
 }
 
 /// Needs a real OS keychain: Windows Credential Manager, or a running Secret Service on Linux.
-/// Run with `cargo nextest run -p library-node --run-ignored only`.
+/// Run with `cargo nextest run -p library-node --test device_keys --run-ignored only --no-tests=fail -- --exact the_os_keychain_stores_and_returns_the_keys`.
 #[test]
 #[ignore = "needs an OS keychain"]
 fn the_os_keychain_stores_and_returns_the_keys() {

@@ -1,11 +1,12 @@
 // The programming workspace against a running dev server (`just serve`): open a project, edit and save a file,
-// run a command in the terminal, and (with LIBRARY_E2E_AGENT=1, which spends the member's CLI usage) have the
+// run a command in the terminal, and (with LIBRARY_E2E_AGENT=1 pnpm test:e2e:live, which spends CLI usage) have the
 // coding agent create a file. Skips when no server answers at LIBRARY_DEMO_URL.
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, type ElectronApplication } from 'playwright-core'
 import { afterAll, describe, expect, it } from 'vitest'
+import { electronTestEnv, liveIdeRequested } from './provider-env'
 const root = join(__dirname, '..', '..')
 const url = process.env['LIBRARY_DEMO_URL'] ?? 'http://127.0.0.1:8080'
 const exe = process.platform === 'win32' ? 'library-node.exe' : 'library-node'
@@ -29,13 +30,18 @@ afterAll(async () => {
   rmSync(dir, { recursive: true, force: true })
 })
 describe('programming workspace', () => {
-  it('opens a project, edits and saves a file, runs the terminal and talks to the coding agent', async (ctx) => {
-    if (!(await serverUp())) ctx.skip()
+  it('opens a project, edits and saves a file, runs the terminal and checks coding provider availability', async (ctx) => {
+    const live = liveIdeRequested(process.env)
+    const env = live ? process.env : electronTestEnv(process.env)
+    if (!(await serverUp())) {
+      if (live) throw new Error('Start the demo server before requesting the live coding test.')
+      ctx.skip()
+    }
     app = await electron.launch({
       args: [join(root, 'out/main/index.js'), '--no-sandbox'],
       cwd: root,
       env: {
-        ...process.env,
+        ...env,
         LIBRARY_NODE_PATH: nodeBin,
         LIBRARY_GATEWAY_URL: url,
         LIBRARY_DEV_KEYCHAIN_FILE: join(dir, 'keychain.json'),
@@ -82,27 +88,31 @@ describe('programming workspace', () => {
     await expect.poll(async () => (await rows.textContent()) ?? '', { timeout: 30_000 }).toContain('42')
     await page.screenshot({ path: join(shots, 'ide-terminal.png') })
 
-    // Agent: the CLIs on this computer are listed with their models.
+    // Ordinary runs list both providers as unavailable, even on a signed-in machine.
     const cli = page.getByLabel('Coding CLI', { exact: true })
     await cli.waitFor({ timeout: 120_000 })
-    const options = await cli.locator('option').allTextContents()
-    expect(options.join(' ')).toMatch(/Kiro|Grok/)
+    await expect.poll(() => cli.locator('option').allTextContents()).toEqual([expect.stringMatching(/^Kiro/), expect.stringMatching(/^Grok/)])
 
-    if (process.env['LIBRARY_E2E_AGENT'] === '1') {
+    if (!live) {
+      expect(await cli.locator('option:disabled').count()).toBe(2)
+    } else {
       if (process.env['LIBRARY_E2E_HARNESS']) await cli.selectOption(process.env['LIBRARY_E2E_HARNESS'])
       await page.getByLabel('Message the agent').fill('Create a new file named agent.txt in the project root containing exactly the text library-ok. Do nothing else.')
       await page.getByRole('button', { name: 'Send' }).click()
-      // Writing inside the project needs no approval; if the agent reaches for the shell instead, allow it.
+      // This fixture needs no permission. Never approve a request based on a button label.
       const target = join(project, 'agent.txt')
-      const deadline = Date.now() + 240_000
-      while (!existsSync(target) && Date.now() < deadline) {
-        const allow = page.getByRole('group', { name: 'Permission request' }).getByRole('button', { name: /^(Allow|Yes|Approve)/ })
-        if ((await allow.count()) > 0) await allow.first().click()
-        await page.waitForTimeout(1000)
+      const permission = page.getByRole('group', { name: 'Permission request' })
+      const send = page.getByRole('button', { name: 'Send' })
+      const deadline = Date.now() + 120_000
+      while (true) {
+        if (await permission.count()) throw new Error('Unexpected permission request. The test granted nothing.')
+        if (existsSync(target) && (await send.count()) === 1) break
+        if (Date.now() >= deadline) throw new Error('The coding agent did not finish the file fixture.')
+        await page.waitForTimeout(250)
       }
       expect(readFileSync(target, 'utf8')).toContain('library-ok')
-      await expect.poll(async () => page.getByRole('button', { name: 'Send' }).count(), { timeout: 120_000 }).toBe(1)
       await tree.getByRole('button', { name: 'agent.txt' }).waitFor({ timeout: 30_000 })
+      expect(await permission.count()).toBe(0)
       await page.screenshot({ path: join(shots, 'ide-agent.png') })
     }
     // Nothing broke in the renderer: no blocked worker, style or script.

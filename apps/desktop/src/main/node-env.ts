@@ -7,6 +7,8 @@
 /** What every build passes through when it is set. */
 const ALWAYS = [
   'PATH',
+  // This switch can only disable provider discovery, including in packaged smoke tests.
+  'LIBRARY_DISABLE_PROVIDERS',
   // Where the user's own data and the OS keychain live.
   'HOME', 'USER', 'LOGNAME', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS',
   'USERPROFILE', 'APPDATA', 'LOCALAPPDATA', 'SystemRoot', 'SYSTEMROOT', 'ComSpec', 'TEMP', 'TMP', 'TMPDIR',

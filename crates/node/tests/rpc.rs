@@ -395,6 +395,7 @@ async fn the_binary_speaks_the_protocol_over_real_pipes() {
     let dir = std::env::temp_dir().join(format!("library-node-rpc-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_library-node"))
+        .env("LIBRARY_DISABLE_PROVIDERS", "1")
         .env("LIBRARY_GATEWAY_URL", "http://127.0.0.1:9")
         .env("LIBRARY_DEV_KEYCHAIN_FILE", dir.join("keychain.json"))
         .stdin(Stdio::piped())

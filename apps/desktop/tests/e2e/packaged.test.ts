@@ -7,6 +7,7 @@ import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { chromium } from 'playwright-core'
 import { afterEach, describe, expect, it } from 'vitest'
+import { electronTestEnv } from './provider-env'
 
 const exe = process.env['LIBRARY_PACKAGED_APP'] ?? resolve(__dirname, '../../dist/linux-unpacked/library')
 let port = 0
@@ -36,10 +37,11 @@ async function waitForCdp(): Promise<void> {
   throw new Error('the packaged app did not open its debugging port')
 }
 
-describe.skipIf(!existsSync(exe))('packaged app', () => {
+describe('packaged app', () => {
+  if (!existsSync(exe)) throw new Error('Build a fresh package before running the packaged smoke tests.')
   it('finds its bundled node, ignores node overrides and reaches the sign-in screen', async () => {
     freshPort()
-    proc = spawn(exe, ['--no-sandbox', `--remote-debugging-port=${port}`], { env: { ...process.env, LIBRARY_NODE_PATH: '/nonexistent/evil' }, stdio: 'ignore' })
+    proc = spawn(exe, ['--no-sandbox', `--remote-debugging-port=${port}`], { env: { ...electronTestEnv(process.env), LIBRARY_NODE_PATH: '/nonexistent/evil' }, stdio: 'ignore' })
     await waitForCdp()
     const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`)
     const page = browser.contexts()[0]!.pages()[0]!
@@ -53,7 +55,7 @@ describe.skipIf(!existsSync(exe))('packaged app', () => {
   it('ignores the node inspector flag (the Electron fuse is on)', async () => {
     // With the fuse off, `--inspect` would open a Node debugger on 9229 that can run any code in the main process.
     freshPort()
-    proc = spawn(exe, ['--no-sandbox', '--inspect=9229', `--remote-debugging-port=${port}`], { stdio: 'ignore' })
+    proc = spawn(exe, ['--no-sandbox', '--inspect=9229', `--remote-debugging-port=${port}`], { env: electronTestEnv(process.env), stdio: 'ignore' })
     await waitForCdp()
     const open = await fetch('http://127.0.0.1:9229/json/version').then(
       (r) => r.ok,

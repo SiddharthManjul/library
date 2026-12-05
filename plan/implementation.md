@@ -2,7 +2,7 @@
 
 Approved direction · 5 December 2026 · Active until the handoff below
 
-**Start here.** The next action is for the founder to run and verify the backup described in the audit report. No backup, baseline commit, implementation or test result is recorded by this plan.
+**Start here.** Stage 0 is complete. Stage 1.1 covers automated test isolation only. See [progress](progress.md) for local evidence and outstanding checks. Stop for founder approval before Stage 1.2 or any further Git write.
 
 ## How to use this file
 
@@ -29,10 +29,10 @@ If the private guide is unavailable, use the linked task records for the work th
 
 ### A. Preserve the current work before Stage 1
 
-- [ ] Founder runs the audit backup and confirms it can be read and restored. Include uncommitted and untracked work. Keep private material private. If the report or confirmation is unavailable, ask the founder before proceeding.
-- [ ] Compare the backup inventory with the live working tree. Record the branch and starting commit. Review tracked, staged, untracked and excluded paths. Protect secrets, local databases, private files, audit copies and generated reports. Avoid broad staging or destructive cleanup.
-- [ ] Present two exact file lists. Follow the agreed split from the report if available. Otherwise propose a split for review. Identify these planning edits separately so they cannot be mistaken for earlier implementation work.
-- [ ] Once confirmed, make **two local “as found” baseline commits** before Stage 1. Preserve existing content without fixes, formatting sweeps or history rewrites. Verify both diffs, record both commit IDs and explain anything deliberately left local. Never push them under this approval.
+- [x] Create and restore-check the founder-authorized backup, including uncommitted and untracked work.
+- [x] Compare the backup inventory with the working tree and review exclusions.
+- [x] Review both file groups separately, including the planning changes.
+- [x] Make and verify the two approved local baseline commits. Keep private files and unrelated local changes out. No push.
 
 The goal is a reviewable starting point. A local commit does not run hosted CI. Keep hosted checks pending until the founder separately approves a remote action.
 
@@ -53,7 +53,7 @@ The coding panel currently receives a fixed permission claim for Kiro and Grok. 
 - [ ] Represent unverified, passed and failed results per provider, execution mode, CLI version and platform. Do not advertise permission support without evidence. Keep unverified or failing coding modes unavailable for work that needs those guarantees. Enforce eligibility in the node as well as the panel.
 - [ ] Supply a repeatable live test for **each** signed-in coding provider. Use a disposable workspace, harmless fixtures and a controlled local target. Check that a protected action waits for the member, denial leaves the target unchanged and an approved action stays within its grant. Cover shell, outside-project access and network requests. Record unsupported cases explicitly. Never count a missing prompt as success.
 - [ ] Give the founder exact commands and expected results. **The founder runs these live checks** using their own signed-in CLIs. They may consume provider usage. Record sanitized outcomes only. Recheck after changes that invalidate the result. An untested platform stays unverified.
-- [ ] Keep automated fake-provider tests. Limit ordinary CI keychain jobs to their intended tests, including both OS jobs in `.github/workflows/ci.yml`. Do not select every ignored test and accidentally invoke signed-in providers.
+- [x] Keep automated fake-provider tests. Both OS jobs select the exact keychain test and fail on an empty selection. Stage 1.1 is implemented locally. Native Windows and hosted checks remain pending.
 
 Interactive permission checks and tool-free relay verification are separate. Passing either says nothing about the other. Preserve the drivers, existing restricted-mode checks and all applicable approval rules. Full standing rules, audit and task orchestration remain P5 work.
 

@@ -122,7 +122,7 @@
       "status": "claimed",
       "claimed_by": "pending first CI run",
       "passes": false,
-      "notes": "The Windows leg of CI was run by hand on a real Windows 11 machine: fmt, clippy -D warnings and 76 tests for the node, core, protocol and xtask crates; desktop typecheck, lint, 46 unit tests and build; 13 end-to-end tests. That found a CI bug (database-backed node tests could not pass on a runner with no Postgres), now fixed. Still open: the first run on GitHub itself. Stage 1 follow-up in implementation.md, item C. Select only the intended OS keychain tests in both CI jobs. Leave signed-in provider checks to the founder."
+      "notes": "Earlier manual Windows 11 checks covered fmt, strict Clippy, 76 Rust tests, desktop typecheck, lint, 46 unit tests, build and 13 end-to-end tests. The database dependency on runners without Postgres was fixed. Stage 1.1 now selects the exact OS keychain test on both platforms and isolates ordinary tests from signed-in providers. Linux Secret Service passed locally. See progress.md for evidence. Native Windows and hosted results for these changes remain pending. Only the founder runs live provider checks."
     },
     {
       "id": "P0-07",

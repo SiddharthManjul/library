@@ -10,6 +10,9 @@ pub const BINARY: &str = "grok";
 const WAIT: Duration = Duration::from_secs(60);
 
 pub fn binary() -> Option<PathBuf> {
+    if super::discovery_disabled() {
+        return None;
+    }
     // The installer puts it in ~/.grok/bin, which a GUI-launched app may not have on PATH.
     process::resolve(BINARY, None).or_else(|| {
         let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE"))?;

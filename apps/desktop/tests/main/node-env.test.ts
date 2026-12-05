@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { nodeEnv } from '../../src/main/node-env'
+import { electronTestEnv, liveIdeRequested } from '../e2e/provider-env'
 
 const parent = {
   PATH: '/usr/bin',
@@ -18,6 +19,24 @@ const parent = {
 }
 
 describe('node environment', () => {
+  it('disables providers through both Electron launch paths even with inherited live settings', () => {
+    const inherited = { npm_lifecycle_event: 'test:e2e', LIBRARY_E2E_AGENT: '1', LIBRARY_DISABLE_PROVIDERS: '0' }
+    expect(liveIdeRequested(inherited)).toBe(false)
+    const env = electronTestEnv(inherited)
+    for (const packaged of [true, false]) {
+      expect(nodeEnv(env, packaged)['LIBRARY_DISABLE_PROVIDERS']).toBe('1')
+    }
+  })
+
+  it('allows an explicit live run only outside CI and respects a provider disable switch', () => {
+    const live = { npm_lifecycle_event: 'test:e2e:live', LIBRARY_E2E_AGENT: '1' }
+    expect(liveIdeRequested(live)).toBe(true)
+    expect(() => liveIdeRequested({ ...live, LIBRARY_E2E_AGENT: undefined })).toThrow('confirm live CLI usage')
+    for (const env of [{ CI: 'true' }, { GITHUB_ACTIONS: 'true' }, { LIBRARY_DISABLE_PROVIDERS: '1' }]) {
+      expect(() => liveIdeRequested({ ...live, ...env })).toThrow('Live coding tests cannot run')
+    }
+  })
+
   it('passes what the node needs to find its keychain and reach the network', () => {
     const env = nodeEnv(parent, true)
     expect(env['DBUS_SESSION_BUS_ADDRESS']).toBe('unix:path=/run/user/1000/bus') // without it, Linux has no Secret Service

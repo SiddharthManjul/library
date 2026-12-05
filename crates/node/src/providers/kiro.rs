@@ -13,6 +13,9 @@ pub const LOCKED_AGENT: &str = "library-locked";
 const WAIT: Duration = Duration::from_secs(60);
 
 pub fn binary() -> Option<PathBuf> {
+    if super::discovery_disabled() {
+        return None;
+    }
     // The installers put it where a GUI-launched app (or a shell opened before the install) may not
     // have it on PATH: %LOCALAPPDATA%\Kiro-Cli or %ProgramFiles%\Kiro-Cli on Windows, ~/.local/bin on Linux.
     process::resolve(BINARY, None).or_else(|| {

@@ -87,3 +87,18 @@ Recorded the six founder decisions in [the temporary implementation plan](implem
 P2-02 is reopened for replay protection using both delivery ID and authenticated body digest. Production subscription and polling integration moves to Stage 8 under P6-04. The rest of the P2 gate still applies. Export and alerts belong to P10-03. Release demo access and provider verification remain implementation work. ADR 0015 remains proposed.
 
 Next, the founder verifies the backup. Review both baseline file groups before the two local commits. No push is authorized. This entry records planning only and certifies no implementation or CI result.
+
+## 2026-12-05 · Stage 0 complete and Stage 1.1 local checks · Codex
+
+The founder authorized the backup and both local baselines. The encrypted backup was checked against the working files, Git history and database restores. Starting from `ci/p0-p1` at `9482297`, the implementation snapshot is `4dc5606` and the planning snapshot is `af4c838` on `codex/stage-0-baseline`. Private material, the existing ADR 0010 edit and six local reports stayed out.
+
+Stage 1.1 is on `codex/stage-1-reliability-and-safety` from `af4c838`. The changes are unstaged. No push or hosted run.
+
+- **CI and keychain.** Both OS jobs in `.github/workflows/ci.yml` select one exact ignored test in `device_keys`. Linux Secret Service passed locally. A deliberately missing name failed. The Linux desktop job also starts Secret Service because a package needs a working keychain.
+- **Node.** Startup and both CLI lookup functions honor the disable switch. The RPC, provider and live test files cover isolation or require explicit opt-in. With harmless stand-ins in installer folders, normal startup reached both and isolated startup reached neither. All four live tests refused missing opt-in, CI, GitHub Actions and disabled discovery. No signed-in CLI was used.
+- **Desktop.** The main process forwards the disable switch in both builds. The test environment helper, five end-to-end suites, unit checks, build script, package commands and Vitest configs keep ordinary launches isolated. Cargo must report the binary the app will use. A mismatched path failed. The separate live command refuses CI and never approves prompts. See [running instructions](../RUNNING.md) and the desktop agent notes.
+- **Local checks in Ubuntu WSL.** Formatting, strict workspace Clippy, spec copies, contracts, workflow parsing, TypeScript, ESLint and desktop build passed. All 346 ordinary Rust tests passed against disposable Postgres, including 12 isolation tests. Five ignored tests were excluded, with the keychain test run separately. All 56 desktop unit tests and 15 ordinary end-to-end tests passed. Early desktop runs without a working keychain needed a fresh D-Bus session.
+
+Both Linux packaged smoke tests passed on a fresh optimized build in a temporary directory. The bundled node matched Cargo's release binary byte for byte. The desktop CI command passed locally using the WSL display. The live command refused simulated CI even with its opt-in flag.
+
+Native Windows, the hosted virtual display and GitHub Actions remain unverified. P0-06 stays open. Real coding permission evidence belongs to Stage 1.3. Wait for separate founder approval before staging, committing, pushing or starting Stage 1.2.

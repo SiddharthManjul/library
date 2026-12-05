@@ -13,8 +13,8 @@ Spec: README: Desktop app and local node, Interface and screens. Design: the bra
 
 ## Commands
 - `pnpm typecheck`, `pnpm lint`, `pnpm test` (unit, no display needed)
-- `cargo build -p library-node && pnpm build && pnpm test:e2e` (needs a display: WSLg, a desktop, or xvfb)
-- `pnpm package:dir` builds the unpacked Linux package; `pnpm exec vitest run --config vitest.e2e.config.ts tests/e2e/packaged.test.ts` smoke-tests it
+- `pnpm test:e2e` rebuilds the node and app before testing (needs WSLg, a desktop or xvfb).
+- `pnpm test:e2e:packaged` builds and smoke-tests the unpacked Linux package. Use fresh builds because older binaries can ignore provider isolation.
 - `pnpm package:linux` builds the `.deb` and AppImage; `pnpm package:win` builds the `.appx` (on Windows)
 
 ## Notes
