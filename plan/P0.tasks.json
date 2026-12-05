@@ -340,7 +340,7 @@
       "status": "claimed",
       "claimed_by": "Codex",
       "passes": false,
-      "notes": "Stage 1.2 checks passed locally on Linux and native Windows, including unpacked releases. Three other Windows tests also fail on the Stage 1.1 baseline. Hosted verification remains pending. See progress.md."
+      "notes": "Stage 1.2 checks passed locally on Linux and native Windows, including unpacked releases. The three pre-existing Windows failures passed 20 consecutive native runs after separate fixes. Hosted verification remains pending. See progress.md."
     }
   ]
 }

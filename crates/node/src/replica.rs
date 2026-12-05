@@ -27,6 +27,12 @@ use zeroize::Zeroizing;
 pub enum ReplicaError {
     #[error("the replica store failed")]
     Store,
+    #[error("the replica database could not be opened")]
+    Open,
+    #[error("the replica database is still locked")]
+    Locked,
+    #[error("the replica database did not shut down cleanly")]
+    Shutdown,
     #[error("a delta is out of order")]
     Gap,
     #[error("the state root does not match the server's")]
@@ -39,6 +45,18 @@ pub enum ReplicaError {
 
 fn store<E>(_: E) -> ReplicaError {
     ReplicaError::Store
+}
+
+// SurrealDB wraps the storage error as text. SurrealKV uses "already locked" on
+// Unix, but Windows can return ERROR_LOCK_VIOLATION directly. Never log the
+// underlying message (it may contain a path), or retry unrelated I/O failures.
+fn open_error(error: &surrealdb::Error) -> ReplicaError {
+    let message = error.to_string();
+    if message.contains("already locked") || (cfg!(windows) && message.contains("(os error 33)")) {
+        ReplicaError::Locked
+    } else {
+        ReplicaError::Open
+    }
 }
 
 const TABLES: [&str; 4] = ["entity", "fact", "summary", "playbook_item"];
@@ -104,17 +122,21 @@ impl Replica {
     ) -> Result<Self, ReplicaError> {
         let dir = base.join(tenant.0.to_string()).join(scope.0.to_string());
         std::fs::create_dir_all(&dir).map_err(store)?;
-        // A handle dropped a moment ago releases its lock in the background; wait for it, up to five seconds.
+        // Keep a bounded fallback for other owners. Callers replacing their own handle
+        // must await close() first. Windows can report contention as a generic I/O error.
         let path = dir.join("db").to_string_lossy().into_owned();
         let mut tries = 0;
         let db = loop {
-            match Surreal::new::<SurrealKv>(path.as_str()).await {
+            match Surreal::new::<SurrealKv>(path.as_str())
+                .await
+                .map_err(|e| open_error(&e))
+            {
                 Ok(db) => break db,
-                Err(e) if tries < 50 && e.to_string().contains("already locked") => {
+                Err(ReplicaError::Locked) if tries < 50 => {
                     tries += 1;
                     tokio::time::sleep(std::time::Duration::from_millis(100)).await;
                 }
-                Err(e) => return Err(store(e)),
+                Err(e) => return Err(e),
             }
         };
         db.use_ns(tenant.0.to_string())
@@ -447,18 +469,25 @@ impl Replica {
         self.set_meta(seq, root).await
     }
 
+    /// Finish background work and release the last handle before reusing the directory.
+    /// Dropping the handle alone starts shutdown but does not wait for it.
+    pub async fn close(self) -> Result<(), ReplicaError> {
+        self.db.shutdown().await.map_err(|_| ReplicaError::Shutdown)
+    }
+
     /// Deletes this scope's replica from disk (repair before a reload, or revocation).
     pub async fn destroy(self) -> Result<(), ReplicaError> {
         let dir = self.dir.clone();
-        drop(self.db);
-        // On Windows the files stay open until the engine has shut down; retry briefly.
+        // Still attempt removal if shutdown reported an error, and surface either failure.
+        let closed = self.close().await;
         for _ in 0..50 {
             match std::fs::remove_dir_all(&dir) {
-                Ok(()) => return Ok(()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+                Ok(()) => return closed,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return closed,
                 Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
             }
         }
-        std::fs::remove_dir_all(&dir).map_err(store)
+        std::fs::remove_dir_all(&dir).map_err(store)?;
+        closed
     }
 }

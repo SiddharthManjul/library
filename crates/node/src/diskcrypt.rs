@@ -89,10 +89,10 @@ pub async fn check(path: &Path) -> DiskEncryption {
         let mut cmd = tokio::process::Command::new("powershell.exe");
         cmd.args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .creation_flags(0x0800_0000);
-        return match tokio::time::timeout(std::time::Duration::from_secs(20), cmd.output()).await {
+        match tokio::time::timeout(std::time::Duration::from_secs(20), cmd.output()).await {
             Ok(Ok(o)) if o.status.success() => windows_value(&String::from_utf8_lossy(&o.stdout)),
             _ => DiskEncryption::Unknown("query failed".into()),
-        };
+        }
     }
     #[cfg(not(windows))]
     {

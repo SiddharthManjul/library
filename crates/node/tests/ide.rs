@@ -111,6 +111,44 @@ async fn wait_for(rx: &mut mpsc::UnboundedReceiver<Value>, pred: impl Fn(&Value)
     .expect("event did not arrive")
 }
 
+// ConPTY asks the host for its cursor position before starting the shell.
+// The desktop's xterm answers this automatically. This test has a blank screen.
+const CURSOR_QUERY: &[u8] = b"\x1b[6n";
+const ANSWER: &[u8] = b"library-result-42-ok";
+
+#[derive(Default)]
+struct TerminalOutput {
+    tail: Vec<u8>,
+    answered: bool,
+}
+
+impl TerminalOutput {
+    // Both sequences can span notifications. Keep only the suffix needed to
+    // recognize them, and count each request once even when reads are split.
+    fn receive(&mut self, bytes: &[u8]) -> usize {
+        let mut queries = 0;
+        for &byte in bytes {
+            self.tail.push(byte);
+            queries += usize::from(self.tail.ends_with(CURSOR_QUERY));
+            self.answered |= self.tail.ends_with(ANSWER);
+            if self.tail.len() >= ANSWER.len().max(CURSOR_QUERY.len()) {
+                self.tail.remove(0);
+            }
+        }
+        queries
+    }
+}
+
+#[test]
+fn terminal_requests_and_results_can_span_reads() {
+    let mut output = TerminalOutput::default();
+    assert_eq!(output.receive(b"42\x1b["), 0);
+    assert_eq!(output.receive(b"6n\x1b[6nlibrary-result-"), 2);
+    assert!(!output.answered);
+    assert_eq!(output.receive(b"42-ok"), 0);
+    assert!(output.answered);
+}
+
 #[tokio::test]
 async fn a_terminal_runs_the_members_shell_in_the_project() {
     use base64::Engine as _;
@@ -118,29 +156,48 @@ async fn a_terminal_runs_the_members_shell_in_the_project() {
     let (tx, mut rx) = mpsc::unbounded_channel();
     let t = Terminals::default();
     let id = t.open(&d.0, 100, 30, tx).unwrap();
-    // The typed text never contains the answer, so finding it means the shell ran the command.
+    // Neither a prompt containing "42" nor the echoed command can satisfy the test.
     let cmd = if cfg!(windows) {
-        "Write-Output (40+2)\r"
+        "Write-Output ('library-result-' + (40+2) + '-ok')\r"
     } else {
-        "echo $((40+2))\n"
+        "echo library-result-$((40+2))-ok\n"
     };
-    t.input(id, cmd).unwrap();
-    t.resize(id, 120, 40).unwrap();
+    let run = || {
+        t.input(id, cmd).unwrap();
+        t.resize(id, 120, 40).unwrap();
+    };
+    let mut sent = !cfg!(windows);
+    if sent {
+        run();
+    }
     let b64 = base64::engine::general_purpose::STANDARD;
-    let mut seen = String::new();
-    tokio::time::timeout(Duration::from_secs(30), async {
-        while !seen.contains("42") {
+    let mut output = TerminalOutput::default();
+    let result = tokio::time::timeout(Duration::from_secs(30), async {
+        while !output.answered {
             let v = rx.recv().await.unwrap();
-            if v["method"] == "terminal.output" && v["params"]["id"] == id {
-                seen.push_str(&String::from_utf8_lossy(
-                    &b64.decode(v["params"]["data"].as_str().unwrap()).unwrap(),
-                ));
+            if v["params"]["id"] != id {
+                continue;
+            }
+            assert_ne!(
+                v["method"], "terminal.exited",
+                "shell exited before answering"
+            );
+            if v["method"] == "terminal.output" {
+                let bytes = b64.decode(v["params"]["data"].as_str().unwrap()).unwrap();
+                for _ in 0..output.receive(&bytes) {
+                    t.input(id, "\x1b[1;1R").unwrap();
+                    if !sent {
+                        run();
+                        sent = true;
+                    }
+                }
             }
         }
     })
-    .await
-    .expect("the shell did not answer");
+    .await;
     t.close(id).unwrap();
+    assert!(sent, "ConPTY never requested the cursor position");
+    result.expect("the shell did not answer");
     wait_for(&mut rx, |v| {
         v["method"] == "terminal.exited" && v["params"]["id"] == id
     })

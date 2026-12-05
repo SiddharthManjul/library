@@ -61,25 +61,51 @@ fn files_containing(dir: &std::path::Path, needle: &[u8]) -> Vec<String> {
     hits
 }
 
-async fn setup() -> (std::path::PathBuf, Replica, Chain, Uuid, Uuid) {
-    let base = std::env::temp_dir().join(format!("replica-{}", Uuid::new_v4().simple()));
-    let scope = ScopeId::new();
-    let r = Replica::open(&base, TenantId::new(), scope, [9u8; 32], 1)
-        .await
-        .unwrap();
-    let mut c = Chain::new(scope);
+struct Partition {
+    base: std::path::PathBuf,
+    tenant: TenantId,
+    scope: ScopeId,
+}
+
+impl Partition {
+    fn assert_no_plaintext(&self) {
+        for needle in [SECRET_STATEMENT, "Acme", "c-77", "Renewal thread"] {
+            assert!(
+                files_containing(&self.base, needle.as_bytes()).is_empty(),
+                "found unencrypted fixture content on disk"
+            );
+        }
+    }
+
+    async fn open(&self, key: [u8; 32], version: i32) -> Result<Replica, ReplicaError> {
+        Replica::open(&self.base, self.tenant, self.scope, key, version).await
+    }
+
+    fn cleanup(self) {
+        std::fs::remove_dir_all(self.base).unwrap();
+    }
+}
+
+async fn setup() -> (Partition, Replica, Chain, Uuid, Uuid) {
+    let partition = Partition {
+        base: std::env::temp_dir().join(format!("replica-{}", Uuid::new_v4().simple())),
+        tenant: TenantId::new(),
+        scope: ScopeId::new(),
+    };
+    let r = partition.open([9; 32], 1).await.unwrap();
+    let mut c = Chain::new(partition.scope);
     let (ana, f) = (Uuid::new_v4(), Uuid::new_v4());
     let (d, root) = c.next(vec![
         Op::Create { kind: Kind::Entity, id: ana, data: obj(json!({"kind": "customer", "name": "Acme Corporation", "external_ids": {"hubspot": "c-77"}})) },
         Op::Create { kind: Kind::Fact, id: f, data: obj(json!({"subject_id": ana, "relation": "status_changed", "statement": SECRET_STATEMENT, "valid_from": 5, "source_event_id": Uuid::new_v4(), "extractor_version": "v1", "confidence_permille": 800, "taint": "external", "source_ref": {"title": "Renewal thread"}})) },
     ]);
     r.apply(&d, root).await.unwrap();
-    (base, r, c, ana, f)
+    (partition, r, c, ana, f)
 }
 
 #[tokio::test]
 async fn deltas_apply_in_order_with_their_roots_and_content_never_reaches_the_disk_in_the_clear() {
-    let (base, r, mut c, ana, f) = setup().await;
+    let (partition, r, mut c, ana, f) = setup().await;
     let (d2, root2) = c.next(vec![
         Op::Update {
             kind: Kind::Entity,
@@ -101,19 +127,16 @@ async fn deltas_apply_in_order_with_their_roots_and_content_never_reaches_the_di
         r.all("entity").await.unwrap()[0].content["name"],
         "Acme Corp"
     );
-    // The bytes on disk: no statement, no name, no external id, no source title.
-    for needle in [SECRET_STATEMENT, "Acme", "c-77", "Renewal thread"] {
-        assert!(
-            files_containing(&base, needle.as_bytes()).is_empty(),
-            "{needle} is on disk in the clear"
-        );
-    }
-    let _ = std::fs::remove_dir_all(base);
+    // Check temporary files while open and persisted files after shutdown.
+    partition.assert_no_plaintext();
+    r.close().await.unwrap();
+    partition.assert_no_plaintext();
+    partition.cleanup();
 }
 
 #[tokio::test]
 async fn a_wrong_root_or_a_gap_is_refused_and_nothing_is_applied() {
-    let (base, r, mut c, ana, _) = setup().await;
+    let (partition, r, mut c, ana, _) = setup().await;
     let (d2, _) = c.next(vec![Op::Update {
         kind: Kind::Entity,
         id: ana,
@@ -138,60 +161,39 @@ async fn a_wrong_root_or_a_gap_is_refused_and_nothing_is_applied() {
         r.all("entity").await.unwrap()[0].content["name"],
         "Acme Corporation"
     );
-    let _ = std::fs::remove_dir_all(base);
+    r.close().await.unwrap();
+    partition.cleanup();
 }
 
 #[tokio::test]
 async fn a_record_changed_on_disk_fails_to_open_and_the_replica_reloads_from_a_snapshot() {
-    let (base, r, _c, ana, _f) = setup().await;
+    let (partition, r, _c, ana, _f) = setup().await;
     assert_eq!(r.verify().await.unwrap(), 2);
     // Someone with the files rewrites a readable field: the fact now claims a different subject.
-    let r = {
-        let dir = r.dir().to_path_buf();
-        drop(r);
-        let db = loop {
-            match surrealdb::Surreal::new::<surrealdb::engine::local::SurrealKv>(
-                dir.join("db").to_string_lossy().as_ref(),
-            )
-            .await
-            {
-                Ok(db) => break db,
-                Err(_) => tokio::time::sleep(std::time::Duration::from_millis(100)).await,
-            }
-        };
-        db.use_ns(
-            dir.parent()
-                .unwrap()
-                .file_name()
-                .unwrap()
-                .to_string_lossy()
-                .to_string(),
-        )
-        .use_db(dir.file_name().unwrap().to_string_lossy().to_string())
+    let path = r.dir().join("db");
+    r.close().await.unwrap();
+    let db = surrealdb::Surreal::new::<surrealdb::engine::local::SurrealKv>(
+        path.to_string_lossy().as_ref(),
+    )
+    .await
+    .unwrap();
+    db.use_ns(partition.tenant.0.to_string())
+        .use_db(partition.scope.0.to_string())
         .await
         .unwrap();
-        db.query("UPDATE fact SET subject_id = $x")
-            .bind(("x", Uuid::new_v4().to_string()))
-            .await
-            .unwrap();
-        drop(db);
-        let tenant: Uuid = dir
-            .parent()
-            .unwrap()
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .parse()
-            .unwrap();
-        let scope: Uuid = dir.file_name().unwrap().to_string_lossy().parse().unwrap();
-        Replica::open(&base, TenantId(tenant), ScopeId(scope), [9u8; 32], 1)
-            .await
-            .unwrap()
-    };
+    db.query("UPDATE fact SET subject_id = $x")
+        .bind(("x", Uuid::new_v4().to_string()))
+        .await
+        .unwrap()
+        .check()
+        .unwrap();
+    db.shutdown().await.unwrap();
+    drop(db);
+    let r = partition.open([9; 32], 1).await.unwrap();
     assert_eq!(r.verify().await.unwrap_err(), ReplicaError::Tampered);
     // Repair: the server's snapshot replaces the partition.
     let (seq, root) = r.meta().await.unwrap();
-    let scope = r.dir().file_name().unwrap().to_string_lossy().to_string();
+    let scope = partition.scope.0.to_string();
     let snap = json!({"format": 1, "scope_id": scope, "seq": seq, "state_root": hex::encode(root),
         "entities": [{"id": ana, "kind": "customer", "name": "Acme Corporation", "summary": null, "external_ids": {}, "merged_into": null, "seq": 1}],
         "facts": [], "summaries": [], "playbook_items": []});
@@ -199,33 +201,42 @@ async fn a_record_changed_on_disk_fails_to_open_and_the_replica_reloads_from_a_s
     r.load_snapshot(&decoded).await.unwrap();
     assert_eq!(r.verify().await.unwrap(), 1);
     assert_eq!(r.meta().await.unwrap(), (seq, root));
-    let _ = std::fs::remove_dir_all(base);
+    r.close().await.unwrap();
+    partition.cleanup();
 }
 
 #[tokio::test]
 async fn the_wrong_scope_key_opens_nothing_and_destroy_removes_the_partition() {
-    let (base, r, _c, _, _) = setup().await;
+    let (partition, r, _c, _, _) = setup().await;
     let dir = r.dir().to_path_buf();
-    let tenant: Uuid = dir
-        .parent()
-        .unwrap()
-        .file_name()
-        .unwrap()
-        .to_string_lossy()
-        .parse()
-        .unwrap();
-    let scope: Uuid = dir.file_name().unwrap().to_string_lossy().parse().unwrap();
-    drop(r);
-    let wrong = Replica::open(&base, TenantId(tenant), ScopeId(scope), [8u8; 32], 2)
-        .await
-        .unwrap();
+    r.close().await.unwrap();
+    let wrong = partition.open([8; 32], 2).await.unwrap();
     assert_eq!(wrong.verify().await.unwrap_err(), ReplicaError::Tampered);
     wrong.destroy().await.unwrap();
     assert!(
         !dir.exists(),
         "revocation leaves nothing of the scope on disk"
     );
-    let _ = std::fs::remove_dir_all(base);
+    partition.cleanup();
+}
+
+#[tokio::test]
+async fn a_live_partition_is_exclusive_and_reopens_immediately_after_close() {
+    let (partition, r, _, _, _) = setup().await;
+    let meta = r.meta().await.unwrap();
+    let second = tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        partition.open([9; 32], 1),
+    )
+    .await
+    .expect("opening an already owned partition must finish");
+    assert!(matches!(second, Err(ReplicaError::Locked)));
+    r.close().await.unwrap();
+    let reopened = partition.open([9; 32], 1).await.unwrap();
+    assert_eq!(reopened.meta().await.unwrap(), meta);
+    assert_eq!(reopened.verify().await.unwrap(), 2);
+    reopened.close().await.unwrap();
+    partition.cleanup();
 }
 
 #[test]

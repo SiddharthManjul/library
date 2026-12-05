@@ -127,3 +127,35 @@ Stage 1.1 was committed locally as `f552c2d`. Stage 1.2 is a separate working-tr
 - The same three Windows failures reproduced in a separately rebuilt copy of Stage 1.1. The standalone terminal test timed out waiting for output. A separate check through the real desktop terminal returned the expected arithmetic result. Two replica tests failed with `Store` when reopening data after tampering or changing the scope key. Investigate separately before treating Windows CI as green.
 - In the opted-in workspace, a coding session still starting during a project switch may outlive its original view. The renderer ignores the late start result. Node-side cleanup in this race needs separate investigation alongside session lifecycle work.
 - Keep P0-17 open pending hosted verification. No CI pass has been set manually. Obtain approval before any Git write or Stage 1.3.
+
+## 2026-12-06 · Windows failures after Stage 1.2
+
+### Reproduction
+
+- All three failures reproduced on native Windows from local commit `2031352`. Diagnostic probes ran only in a disposable copy.
+- Both replica opens failed on the first attempt with Windows error 33 (lock violation). Dropping the last handle started background shutdown. The retry condition only recognized the words `already locked`. With explicit shutdown both tests passed even when the probe disabled retries.
+- ConPTY sent one cursor position request. The standalone test never answered and timed out after 30 seconds. Adding only the missing reply made the original command pass in 0.68 seconds.
+
+### Changes
+
+- `crates/node/src/replica.rs` now waits for shutdown before reuse or removal. The existing bounded retry recognizes Windows error 33. Errors distinguish a locked database, an open failure and a shutdown failure without exposing the underlying message.
+- `crates/node/tests/replica.rs` closes each database before reopening, checks the tampering query, removes the unlimited retry and checks cleanup. It scans for plaintext before and after shutdown and tests that a second owner is refused until the first closes.
+- `crates/node/tests/ide.rs` answers cursor requests across split reads and requires a distinct computed result. The test still checks resize, exit and rejection of input after close. The production terminal and the 30-second timeout are unchanged.
+- The shared deletion helper now waits for shutdown. Handling failed revocation and retrying cleanup remain separate work requiring approval. No changes to the revocation handlers, live providers or Stage 1.3.
+
+### Local verification
+
+- Each original failure passed 20 consecutive runs on each platform, 120 passes in total. The three Rust files matched byte for byte across platforms.
+- Linux passed 351 workspace tests, including 12 database isolation tests. The OS keychain passed separately. Formatting, strict workspace Clippy, spec copies, contracts and regenerated types passed.
+- Native Windows passed 350 workspace tests against disposable PostgreSQL and all 116 tests in the separate Windows CI selection. Credential Manager passed separately. A scripted fixture initially selected the Windows Store alias. The successful runs used a real Python interpreter through a process-only PATH change.
+- The Windows desktop passed type checking, lint, build and 82 unit tests. The real IDE test passed twice with the freshly rebuilt node. A separate desktop session returned the exact computed result on its own line.
+- Four signed-in provider tests remained skipped on each platform. No hosted CI was triggered. P0-17 remains open pending hosted verification.
+- Windows formatting, spec copies and contracts passed. Strict Windows Clippy initially stopped at an unnecessary `return` in the disk encryption check. The same failure reproduced on an unmodified archive of `2031352`.
+
+### Approved Windows Clippy fix
+
+- Removed only the final `return` and trailing semicolon in the Windows branch of `crates/node/src/diskcrypt.rs`. The query, timeout, result mapping and sync rules are unchanged.
+- A disposable Windows comparison against `2031352` returned identical results and sync decisions for the actual drive, an invalid path and ten protection values.
+- Strict Clippy passed for every target in the Windows CI selection and the full Linux workspace. Formatting, spec copies and contracts passed on both platforms. Regenerated types matched on Linux.
+- The full workspace passed again on native Windows (350 tests) and Linux (351 tests), including 12 database isolation tests on each platform. The separate Windows CI selection passed all 116 tests. Both OS keychain tests passed separately. The four live-provider tests stayed skipped.
+- These are local results. Hosted verification remains pending. Revocation handling and Stage 1.3 remain outside this change.
