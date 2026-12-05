@@ -42,7 +42,7 @@
     },
     {
       "id": "P10-03",
-      "title": "Alerts (README: Observability and alerts) and dashboards.",
+      "title": "OTLP trace export and collector integration from P1-08, dashboards and operational alerts.",
       "phase": "P10",
       "area": "deploy",
       "depends_on": [
@@ -51,7 +51,9 @@
       "spec_refs": [
         "README: Operations, Security model, Evals and quality. Sections 14 and 15."
       ],
-      "acceptance": [],
+      "acceptance": [
+        "Demonstrate a correlated trace reaching the collector and a test alert reaching its destination. Verify redaction and the planned dashboards."
+      ],
       "startup_check": "",
       "status": "todo",
       "claimed_by": null,
@@ -87,7 +89,9 @@
       "spec_refs": [
         "README: Operations, Security model, Evals and quality. Sections 14 and 15."
       ],
-      "acceptance": [],
+      "acceptance": [
+        "Before distribution, record the founder decision on ADR 0015 and verify complete applicable SurrealDB licence and copyright notices in Windows and Linux packages. See implementation.md, item F."
+      ],
       "startup_check": "",
       "status": "todo",
       "claimed_by": null,

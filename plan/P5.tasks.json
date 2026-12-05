@@ -42,7 +42,7 @@
       "status": "todo",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Stage 1 verification is tracked in implementation.md, item C. Use measured per-provider permissions. Coding and restricted relay modes require separate evidence."
     },
     {
       "id": "P5-03",

@@ -1,12 +1,14 @@
 # Build phases P0 to P10
 
+Read [the active implementation plan](implementation.md) first. Its stage numbers describe the audit work order. The P-numbers here remain the product phases. Keep the normal gates except for the specific timing decisions below.
+
 Ordered by dependency, not by date. A phase starts only when the one before it has passed its exit gate. Each phase has a task file `plan/Pn.tasks.json`.
 
 Task status is one of `todo`, `claimed`, `blocked`, `done`. Only CI sets `passes`.
 
 | Phase | Name | Tasks | Exit gate |
 | --- | --- | --- | --- |
-| P0 | Foundation | 16 | RLS isolation tests pass against real Postgres; sign-in works on Windows 11 and Linux from installed packages; `just check` green on the Linux and Windows CI runners. |
+| P0 | Foundation | 16 | Apply the adjusted gate below. Provider login has its own P0-16 gate. |
 | P1 | Trust core | 9 | audit chain verifier passes; log-redaction test finds no secret; every method rejects without role, scope or plan. |
 | P2 | Ingest and quarantine | 9 | forged and replayed webhooks rejected; injection corpus produces no instruction-bearing output. |
 | P3 | Brain core | 12 | replaying the event log gives identical state roots; extraction eval at its threshold (F1 0.85). |
@@ -18,7 +20,11 @@ Task status is one of `todo`, `claimed`, `blocked`, `done`. Only CI sets `passes
 | P9 | Ambient agents | 4 | silence eval and proposal eval at their thresholds (60% useful, silent in 95%). |
 | P10 | Production hardening | 7 | the restore drill rebuilds the VPS and replicas match roots; security evals pass; all prior gates still green.
 
---- |
+## Approved timing changes · 5 December 2026
+
+- P2 retains webhook replay, adapter and quarantine checks. Record an explicit exception only for production subscriptions and polling in P2-04 and P2-05. Close it at Stage 8 through P6-04 once P6 connections and dispatch are available. Keep this outstanding in release checks.
+- P1-08 retains request tracing and redaction. P10-03 owns OTLP export, collector integration, dashboards and alerts.
+- See [the implementation checklist](implementation.md) for the GitHub replay decision, release sign-in checks, provider tests and pending replica licence review. No gate is certified by these changes.
 
 ## Platform gates
 

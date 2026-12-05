@@ -122,7 +122,7 @@
       "status": "claimed",
       "claimed_by": "pending first CI run",
       "passes": false,
-      "notes": "The Windows leg of CI was run by hand on a real Windows 11 machine: fmt, clippy -D warnings and 76 tests for the node, core, protocol and xtask crates; desktop typecheck, lint, 46 unit tests and build; 13 end-to-end tests. That found a CI bug (database-backed node tests could not pass on a runner with no Postgres), now fixed. Still open: the first run on GitHub itself."
+      "notes": "The Windows leg of CI was run by hand on a real Windows 11 machine: fmt, clippy -D warnings and 76 tests for the node, core, protocol and xtask crates; desktop typecheck, lint, 46 unit tests and build; 13 end-to-end tests. That found a CI bug (database-backed node tests could not pass on a runner with no Postgres), now fixed. Still open: the first run on GitHub itself. Stage 1 follow-up in implementation.md, item C. Select only the intended OS keychain tests in both CI jobs. Leave signed-in provider checks to the founder."
     },
     {
       "id": "P0-07",
@@ -226,7 +226,7 @@
     },
     {
       "id": "P0-12",
-      "title": "Desktop shell from the T3 Code fork: brand assets copied into `apps/desktop/assets/brand/` (Section 12.3), the shell layout (Section 12.2) with the custom title bar, sign-in screen, local node started as a child process over stdio.",
+      "title": "Library desktop shell (ADR 0010): brand assets copied into `apps/desktop/assets/brand/` (Section 12.3), the shell layout (Section 12.2) with the custom title bar, sign-in screen, local node started as a child process over stdio.",
       "phase": "P0",
       "area": "repo",
       "depends_on": [
@@ -246,7 +246,7 @@
     },
     {
       "id": "P0-13",
-      "title": "`FORK_NOTES.md` in `apps/desktop/`: what was changed from upstream and how to merge upstream updates.",
+      "title": "Retired by ADR 0010. No upstream fork notes are needed.",
       "phase": "P0",
       "area": "repo",
       "depends_on": [
@@ -266,7 +266,7 @@
     },
     {
       "id": "P0-14",
-      "title": "Strip the fork: remove T3 Code's Node WebSocket server and its provider adapters (keep them in git history as the reference for the Rust ports), web serving, LAN and Tailscale access, T3 Connect, mobile pairing and every T3 Code name, logo and icon (T3 Code's trademark policy requires this for forks).",
+      "title": "Retired by ADR 0010. Library builds its own desktop shell and Rust node.",
       "phase": "P0",
       "area": "repo",
       "depends_on": [
@@ -302,7 +302,7 @@
       "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": "Verified on Windows 11 (build 26300): Library-0.0.1-x64.appx builds (158 MB), contains library-node.exe, the asar, four Store tiles and a manifest requiring Windows 11 (10.0.22000.0). Signed with a throwaway test certificate, installed with Add-AppxPackage, launched as a packaged app: the window shows the sign-in screen with native window buttons and the status bar reads 'Local node ready', so the bundled node runs under MSIX file redirection and opens no listening port. Linux deb and AppImage also build. Not done: real Store identity (needs Partner Center), Store signing."
+      "notes": "Verified on Windows 11 (build 26300): Library-0.0.1-x64.appx builds (158 MB), contains library-node.exe, the asar, four Store tiles and a manifest requiring Windows 11 (10.0.22000.0). Signed with a throwaway test certificate, installed with Add-AppxPackage, launched as a packaged app: the window shows the sign-in screen with native window buttons and the status bar reads 'Local node ready', so the bundled node runs under MSIX file redirection and opens no listening port. Linux deb and AppImage also build. Not done: real Store identity (needs Partner Center), Store signing. Release follow-up in implementation.md, item B. Test that installed apps omit demo sign-in and release binaries refuse it even with development settings."
     },
     {
       "id": "P0-16",

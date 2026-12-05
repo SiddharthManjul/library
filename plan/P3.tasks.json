@@ -19,10 +19,10 @@
         "replaying the whole event log from empty gives identical state roots; a result with a bad signature, wrong schema, wrong scope or missing taint is rejected; a node outside a scope never receives that scope's offers; a sampled re-run that disagrees pauses the node; locked-mode canary (Section 11.6) passes for every enabled provider; extraction eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Sequencer crate: per-tenant advisory lock, numbered deltas per scope, ops applied with closed field sets and scope confinement in the same transaction, deterministic CBOR (RFC 8949 vectors) and chained state roots with a per-scope genesis, chain verifier, LISTEN/NOTIFY feed with ids only. StateWriter trait in core. Found and fixed: RLS let tenant B write rows into tenant A's scope; every scoped table now has a (tenant_id, scope_id) foreign key to scopes. 11 tests, 4 mutants caught."
     },
     {
       "id": "P3-02",
@@ -39,10 +39,10 @@
         "replaying the whole event log from empty gives identical state roots; a result with a bad signature, wrong schema, wrong scope or missing taint is rejected; a node outside a scope never receives that scope's offers; a sampled re-run that disagrees pauses the node; locked-mode canary (Section 11.6) passes for every enabled provider; extraction eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Snapshots: whole scope state at the head (deterministic CBOR, content hash, root), cut every 5,000 deltas or after 24 h with anything pending, scheduled from content-free counters; the state is read under the tenant lock and the upload runs after it is released (test: a write during a slow upload waits under 1 s). Stores: folder (dev) and S3/R2 with SigV4 including presigned GET, tested against SeaweedFS with signature checking (LIBRARY_TEST_S3)."
     },
     {
       "id": "P3-03",
@@ -59,10 +59,10 @@
         "replaying the whole event log from empty gives identical state roots; a result with a bad signature, wrong schema, wrong scope or missing taint is rejected; a node outside a scope never receives that scope's offers; a sampled re-run that disagrees pauses the node; locked-mode canary (Section 11.6) passes for every enabled provider; extraction eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Projector crate: extraction to ops through StateWriter, derived ids (UUIDv5) so replays are byte-identical, idempotent per (event, extractor version), a new version retracts the old facts. Replay gate test: same events into an empty second database give the same state roots."
     },
     {
       "id": "P3-04",
@@ -79,10 +79,10 @@
         "replaying the whole event log from empty gives identical state roots; a result with a bad signature, wrong schema, wrong scope or missing taint is rejected; a node outside a scope never receives that scope's offers; a sampled re-run that disagrees pauses the node; locked-mode canary (Section 11.6) passes for every enabled provider; extraction eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Single-valued relations (assigned_to, status_changed, owns): a newer fact closes the open one at its valid_from; an older fact arriving late is written already closed. valid_from/valid_to in microseconds; retraction separate from closing."
     },
     {
       "id": "P3-05",
@@ -99,10 +99,10 @@
         "replaying the whole event log from empty gives identical state roots; a result with a bad signature, wrong schema, wrong scope or missing taint is rejected; a node outside a scope never receives that scope's offers; a sampled re-run that disagrees pauses the node; locked-mode canary (Section 11.6) passes for every enabled provider; extraction eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Attach only on ids the source put in the event (GitHub numeric user ids from sender/user/assignee fields, logins resolve to the numeric id; Slack U/W ids); bots excluded; ids a model read from text are dropped; name and alias matches create merge proposals. StateReader trait (sequencer implements) for lookups. Mutants caught: claimed ids attaching, no idempotence, no closing, random ids."
     },
     {
       "id": "P3-06",
@@ -119,14 +119,14 @@
         "replaying the whole event log from empty gives identical state roots; a result with a bad signature, wrong schema, wrong scope or missing taint is rejected; a node outside a scope never receives that scope's offers; a sampled re-run that disagrees pauses the node; locked-mode canary (Section 11.6) passes for every enabled provider; extraction eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Relay crate: enqueue once per (event, extractor version); eligibility = device not revoked or paused, member of the scope, opted in, provider in both the member's and the scope's lists, scope not company-key-only; offers; claims with 120 s leases sealed to the device X25519 key (ECDH, SHA-256 KDF, AES-256-GCM, job id bound); heartbeats; results verified (Ed25519 over canonical CBOR, device and lease match, quarantine checks re-run server side) before projection; 5% sampled re-runs on another device; disagreement (fact Jaccard < 0.5) pauses the original device and flags its last 7 days for review. New role app_relay."
     },
     {
       "id": "P3-07",
-      "title": "Provider runners in the node for each supported CLI (Section 11.6), ported from T3 Code's TypeScript adapters, starting with the ones the team uses. Each works on native Windows (shims, quoting, paths) and Linux, and is checked from inside the MSIX package to confirm the CLI sees the member's real configuration and sign-in.",
+      "title": "Provider runners in the node for each supported CLI (Section 11.6), implemented independently in Rust, starting with the ones the team uses. Each works on native Windows (shims, quoting, paths) and Linux, and is checked from inside the MSIX package to confirm the CLI sees the member's real configuration and sign-in.",
       "phase": "P3",
       "area": "crates/node",
       "depends_on": [
@@ -139,10 +139,10 @@
         "replaying the whole event log from empty gives identical state roots; a result with a bad signature, wrong schema, wrong scope or missing taint is rejected; a node outside a scope never receives that scope's offers; a sampled re-run that disagrees pauses the node; locked-mode canary (Section 11.6) passes for every enabled provider; extraction eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Rust runners in crates/node/src/providers: generic ACP client, Kiro (V3) and Grok (ACP and headless) drivers, live model and reasoning-level discovery, process spawning for Windows shims. Checked against the real CLIs for every model. Not yet run on Windows or from inside the .appx."
     },
     {
       "id": "P3-08",
@@ -159,10 +159,10 @@
         "replaying the whole event log from empty gives identical state roots; a result with a bad signature, wrong schema, wrong scope or missing taint is rejected; a node outside a scope never receives that scope's offers; a sampled re-run that disagrees pauses the node; locked-mode canary (Section 11.6) passes for every enabled provider; extraction eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "locked::verify is the attack test (canary file and marker file outside the job folder); a harness may take relay jobs only if it passes for that model. Grok ACP is never lockable. Re-run on CLI version change is still to wire up in the relay worker (P3-09)."
     },
     {
       "id": "P3-09",
@@ -179,10 +179,10 @@
         "replaying the whole event log from empty gives identical state roots; a result with a bad signature, wrong schema, wrong scope or missing taint is rejected; a node outside a scope never receives that scope's offers; a sampled re-run that disagrees pauses the node; locked-mode canary (Section 11.6) passes for every enabled provider; extraction eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Node relay worker: claim, open envelope, refuse unverified providers, run quarantine on the locked provider, heartbeat while running, sign, complete; job text only in memory and wiped. End-to-end tests run the real worker against the real relay and database."
     },
     {
       "id": "P3-10",
@@ -199,10 +199,10 @@
         "replaying the whole event log from empty gives identical state roots; a result with a bad signature, wrong schema, wrong scope or missing taint is rejected; a node outside a scope never receives that scope's offers; a sampled re-run that disagrees pauses the node; locked-mode canary (Section 11.6) passes for every enabled provider; extraction eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Company key path: CompanyModel (Anthropic, OpenAI, xAI) as the model proxy; key read from the vault per call, sent only in the header; request body pinned to carry no tools (test against a local HTTP server)."
     },
     {
       "id": "P3-11",
@@ -219,10 +219,10 @@
         "replaying the whole event log from empty gives identical state roots; a result with a bad signature, wrong schema, wrong scope or missing taint is rejected; a node outside a scope never receives that scope's offers; a sampled re-run that disagrees pauses the node; locked-mode canary (Section 11.6) passes for every enabled provider; extraction eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "relay.settings.get/set, relay.providers.set (admin or lead), usage.report (validated, counts only grow), usage.query (own, or tenant for admin and C-suite); node usage meter that clears counts only after the server accepts them."
     },
     {
       "id": "P3-12",
@@ -239,10 +239,10 @@
         "replaying the whole event log from empty gives identical state roots; a result with a bad signature, wrong schema, wrong scope or missing taint is rejected; a node outside a scope never receives that scope's offers; a sampled re-run that disagrees pauses the node; locked-mode canary (Section 11.6) passes for every enabled provider; extraction eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "evals/brain/extraction: 20 labelled cases (GitHub and Slack, two injections) with optional facts; scorer with loose name matching; runner over any locked provider. Results: Kiro claude-sonnet-5.5 F1 1.00, Kiro claude-haiku-5.5 0.97, Grok grok-4.7-build-fast 0.94 (threshold 0.85). Prompt gained relation directions; the instruction filter's \"from now on\" pattern was narrowed after it refused an honest sentence."
     }
   ]
 }

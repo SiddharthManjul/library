@@ -146,7 +146,7 @@
     },
     {
       "id": "P1-08",
-      "title": "Tracing: one trace id from request to database, OTLP export, redaction layer.",
+      "title": "Carry one trace ID from request to database and redact logs. P10-03 owns OTLP export.",
       "phase": "P1",
       "area": "crates/telemetry",
       "depends_on": [

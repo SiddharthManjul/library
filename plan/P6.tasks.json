@@ -76,13 +76,14 @@
         "README: Plugins and connections, all subsections; Security model (Plugins: tool poisoning and rug pulls). Section 11.11."
       ],
       "acceptance": [
-        "every standard plugin passes its smoke test; a changed tool definition is blocked until re-approved; SSRF tests (private ranges, DNS rebinding, redirects) fail closed; a tool call without a `RequestCtx` or with the wrong scope is refused."
+        "every standard plugin passes its smoke test; a changed tool definition is blocked until re-approved; SSRF tests (private ranges, DNS rebinding, redirects) fail closed; a tool call without a `RequestCtx` or with the wrong scope is refused.",
+        "Exercise real subscriptions and fallback polling through the dispatcher, including renewal, restart, deduplication and unsubscribe. Record results and close the P2 integration exception."
       ],
       "startup_check": "",
       "status": "todo",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Stage 8 owns live P2-04 and P2-05 integration after P6-01 and dispatcher support. See implementation.md, item E."
     },
     {
       "id": "P6-05",

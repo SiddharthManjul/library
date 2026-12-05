@@ -19,10 +19,10 @@
         "a tampered replica is detected and repaired; a revoked scope is deleted and its key stops; disk dump of the replica shows no plaintext content (grep the files for known statements); offline ask works from the replica; retrieval eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": "First half done in P1-09: the node's single WebSocket to the gateway, session in the keychain, refresh, offline state. Still to do here: automatic reconnect with backoff (the `backoff` function exists and is tested, but nothing calls it yet) and the push channel to the app."
+      "notes": "keep_connected drives reconnects: backoff 1, 2, 4 ... 60 s with jitter, reset on success, stops on sign-out or update-required; node main runs it. Test checks the waits grow."
     },
     {
       "id": "P4-02",
@@ -39,10 +39,10 @@
         "a tampered replica is detected and repaired; a revoked scope is deleted and its key stops; disk dump of the replica shows no plaintext content (grep the files for known statements); offline ask works from the replica; retrieval eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "ScopeSync: subscribe from the cursor, apply in order with each root checked, catch up, snapshot when far behind or diverged, repair on any mismatch or tamper, live sync.delta pushes, revocation. Server SyncHandler: sync.subscribe (root check at the cursor), sync.snapshot (presigned URL or bytes), sync.key, fan-out under each device's context, revoke_scope. 7 end-to-end tests; mutants caught for the root check, revocation and the snapshot hash (the last only after a forged-snapshot test was added)."
     },
     {
       "id": "P4-03",
@@ -59,10 +59,10 @@
         "a tampered replica is detected and repaired; a revoked scope is deleted and its key stops; disk dump of the replica shows no plaintext content (grep the files for known statements); offline ask works from the replica; retrieval eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "SurrealDB 4 embedded (kv-surrealkv), one store per scope; see ADR 0015 (BUSL-1.1 needs sign-off). See implementation.md, item F. Keep ADR 0015 proposed until the founder explicitly decides. Confirm distribution notices under P10-05."
     },
     {
       "id": "P4-04",
@@ -79,10 +79,10 @@
         "a tampered replica is detected and repaired; a revoked scope is deleted and its key stops; disk dump of the replica shows no plaintext content (grep the files for known statements); offline ask works from the replica; retrieval eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Sealed records (XChaCha20-Poly1305, clear fields as associated data); disk-encryption check on Windows (BitLockerProtection, no admin) and Linux (dm-crypt, LVM). Tests grep the replica files for known statements, names, ids and titles. The founder's C: reports an undocumented value (7), treated as not encrypted."
     },
     {
       "id": "P4-05",
@@ -99,10 +99,10 @@
         "a tampered replica is detected and repaired; a revoked scope is deleted and its key stops; disk dump of the replica shows no plaintext content (grep the files for known statements); offline ask works from the replica; retrieval eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Scope keys as vault secrets per version, sealed to the device; rotation rebuilds the replica; revocation stops pushes and keys and deletes the partition."
     },
     {
       "id": "P4-06",
@@ -119,10 +119,10 @@
         "a tampered replica is detected and repaired; a revoked scope is deleted and its key stops; disk dump of the replica shows no plaintext content (grep the files for known statements); offline ask works from the replica; retrieval eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "in_progress",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "In-memory BM25 full-text index built at unlock from opened records, never on disk. HNSW waits for embeddings (P4-07)."
     },
     {
       "id": "P4-07",
@@ -142,7 +142,7 @@
       "status": "todo",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Not started: needs an on-device inference runtime (ONNX Runtime or candle) and the EmbeddingGemma weights; a dependency and download decision for the founder."
     },
     {
       "id": "P4-08",
@@ -162,7 +162,7 @@
       "status": "todo",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Not started: depends on P4-07's runtime."
     },
     {
       "id": "P4-09",
@@ -179,10 +179,10 @@
         "a tampered replica is detected and repaired; a revoked scope is deleted and its key stops; disk dump of the replica shows no plaintext content (grep the files for known statements); offline ask works from the replica; retrieval eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Brain over the replicas: local.context (cited slices), local.sync_status, local.ask (locked tool-less model, context in marked blocks, citations must name given blocks, result tainted). Retrieval eval in evals/brain/retrieval: recall@10 1.00 with full text only (questions share words with answers). Live ask through Kiro claude-haiku-5.5 answered with valid citations and ignored an injected block."
     },
     {
       "id": "P4-10",
@@ -199,10 +199,10 @@
         "a tampered replica is detected and repaired; a revoked scope is deleted and its key stops; disk dump of the replica shows no plaintext content (grep the files for known statements); offline ask works from the replica; retrieval eval at threshold."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Scope badge in the status bar (counts in words, repair state in red with text) opening a sync status panel; polls local.sync_status while signed in. 3 renderer tests."
     }
   ]
 }

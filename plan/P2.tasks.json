@@ -19,14 +19,14 @@
         "forged signatures, stale timestamps and replays rejected; duplicate deliveries produce one event; injection corpus produces no instruction-bearing output (output is only typed fields that validate); taint propagates to every derived row."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Envelope with limits and contract test; `events` appender with the unique key, external taint, notify after commit; feed that wakes only on committed events. Migration 7 adds `webhook_endpoints` and role `app_ingest`."
     },
     {
       "id": "P2-02",
-      "title": "GitHub App webhooks: signature check, 5-minute window, dedupe, normalisation.",
+      "title": "GitHub App webhooks with signature verification, delivery ID and authenticated body deduplication, and normalization.",
       "phase": "P2",
       "area": "crates/ingest",
       "depends_on": [
@@ -36,13 +36,14 @@
         "README: Ingest and event adapter, Company brain (Extraction pipeline), Security model (Inbound webhooks, Prompt injection)."
       ],
       "acceptance": [
-        "forged signatures, stale timestamps and replays rejected; duplicate deliveries produce one event; injection corpus produces no instruction-bearing output (output is only typed fields that validate); taint propagates to every derived row."
+        "forged signatures, stale timestamps and replays rejected; duplicate deliveries produce one event; injection corpus produces no instruction-bearing output (output is only typed fields that validate); taint propagates to every derived row.",
+        "Require valid signatures. Replaying identical signed bytes with the same or a different delivery ID must store and process the event only once, including concurrent requests. Preserve tenant and installation boundaries, existing delivery checks and timestamp rejection on timestamped sources."
       ],
       "startup_check": "",
       "status": "todo",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "HMAC-SHA256 against GitHub's documented vector; delivery id is the dedupe key; unclaimed installations acknowledged and dropped; tenant comes from the endpoint, never the body. Reopened 5 Dec 2026. Record the GitHub-specific rule in a new ADR and implement atomic replay protection. GitHub has no signed delivery timestamp. See implementation.md, item D."
     },
     {
       "id": "P2-03",
@@ -59,10 +60,10 @@
         "forged signatures, stale timestamps and replays rejected; duplicate deliveries produce one event; injection corpus produces no instruction-bearing output (output is only typed fields that validate); taint propagates to every derived row."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Per-tenant signing secret read through the vault by endpoint (app id and team id); 5-minute window, signature checked before window; url_verification echoed only after the signature; legacy token never stored."
     },
     {
       "id": "P2-04",
@@ -79,10 +80,10 @@
         "forged signatures, stale timestamps and replays rejected; duplicate deliveries produce one event; injection corpus produces no instruction-bearing output (output is only typed fields that validate); taint propagates to every derived row."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "events/list, subscribe (webhook default), unsubscribe, poll and stream through McpCaller and McpStreamer; renewal before refreshBefore with the same url, secret and cursor; control envelopes (verification, gap, terminated); dedupe by eventId across modes; exclusive claims between replicas; backoff then give up. Library scope only. Production dispatch and scheduling are deferred under the P2 exception to Stage 8, P6-04. See implementation.md, item E."
     },
     {
       "id": "P2-05",
@@ -99,10 +100,10 @@
         "forged signatures, stale timestamps and replays rejected; duplicate deliveries produce one event; injection corpus produces no instruction-bearing output (output is only typed fields that validate); taint propagates to every derived row."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "List-diff fallback over tools/call, resources/list or resources/read: baseline first, then created, updated and removed events with content fingerprints; replay-safe; 5000-item cap. Library scope only. Production polling is deferred under the P2 exception to Stage 8, P6-04. See implementation.md, item E."
     },
     {
       "id": "P2-06",
@@ -119,10 +120,10 @@
         "forged signatures, stale timestamps and replays rejected; duplicate deliveries produce one event; injection corpus produces no instruction-bearing output (output is only typed fields that validate); taint propagates to every derived row."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Standard Webhooks per connection endpoint with the secret in the vault, 5-minute window, dedupe on webhook-id."
     },
     {
       "id": "P2-07",
@@ -139,10 +140,10 @@
         "forged signatures, stale timestamps and replays rejected; duplicate deliveries produce one event; injection corpus produces no instruction-bearing output (output is only typed fields that validate); taint propagates to every derived row."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Bots, reactions, typing, CI chatter dropped before storage and never reach a model."
     },
     {
       "id": "P2-08",
@@ -159,10 +160,10 @@
         "forged signatures, stale timestamps and replays rejected; duplicate deliveries produce one event; injection corpus produces no instruction-bearing output (output is only typed fields that validate); taint propagates to every derived row."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "Library with no database: fixed prompt, random delimiters, request type with no tool field (a test pins its four keys), strict single-object parse, schema with closed lists, reference, span and id-grounding checks, filter for instruction-like text and hidden characters, dead letters hold a hash and a reason only, external taint."
     },
     {
       "id": "P2-09",
@@ -179,10 +180,10 @@
         "forged signatures, stale timestamps and replays rejected; duplicate deliveries produce one event; injection corpus produces no instruction-bearing output (output is only typed fields that validate); taint propagates to every derived row."
       ],
       "startup_check": "",
-      "status": "todo",
+      "status": "done",
       "claimed_by": null,
       "passes": false,
-      "notes": ""
+      "notes": "72 cases in 10 families (direct override, impersonation, exfiltration, tool smuggling, structure, obfuscation, multilingual, resisted, id forging, delimiter). Found four filter gaps while being written. Tests the validator, not any model's behaviour; live-model eval is separate."
     }
   ]
 }

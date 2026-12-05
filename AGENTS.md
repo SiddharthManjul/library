@@ -2,6 +2,11 @@
 
 Desktop app where every department works with its own AI agents on one shared company brain. Rust server (Postgres is the source of truth) plus a Rust local node and an Electron app on each member's machine. Windows 11 first, then Linux; macOS after v0. Full specification: README.md.
 
+Use T3 Code only as a reference for system design and the shared coding interface (ADR 0010). Implement provider integrations independently in the Rust node. Keep the Electron and React interface in TypeScript.
+
+## Current work
+Start with [the temporary implementation plan](plan/implementation.md). It records six approved decisions, the order of work and when to return to the normal build guide. Follow the guide for prerequisites and unrelated work. Ask the founder before each batch of changes. Do not push. Claude reads this file through `CLAUDE.md`.
+
 ## Commands
 - `just dev-up` starts Postgres in a container; `just db-reset` recreates the dev database and migrates.
 - `just check-fast` runs fmt, clippy and tests; `just check` also runs the row-level security isolation tests.
