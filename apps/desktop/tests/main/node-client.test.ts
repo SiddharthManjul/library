@@ -35,6 +35,53 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('NodeClient', () => {
+  it('requires an explicit capability from the current child and forgets it on exit or stop', async () => {
+    const c = new NodeClient(make, { backoffMs: 10 })
+    c.start()
+    expect(c.programmingSession).toBeNull()
+    const first = children[0]!
+    first.say(ok(first.lastId(), { programming_workspace: true }))
+    await vi.advanceTimersByTimeAsync(0)
+    const session = c.programmingSession
+    expect(session).not.toBeNull()
+    first.emit('exit')
+    expect(c.programmingSession).toBeNull()
+    await vi.advanceTimersByTimeAsync(11)
+    const second = children[1]!
+    first.say(ok(second.lastId(), { programming_workspace: true }))
+    expect(c.programmingSession).toBeNull()
+    second.say(ok(second.lastId(), { programming_workspace: true }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(c.programmingSession).not.toBeNull()
+    expect(c.programmingSession).not.toBe(session)
+    c.stop()
+    expect(c.programmingSession).toBeNull()
+  })
+
+  it.each([{}, { programming_workspace: 'true' }, { programming_workspace: false }])('fails closed on unsupported node info %o', async (info) => {
+    const c = new NodeClient(make)
+    c.start()
+    children[0]!.say(ok(1, info))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(c.getStatus()).toBe('ready')
+    expect(c.programmingSession).toBeNull()
+    c.stop()
+  })
+
+  it('revokes access when a later node.info no longer confirms the capability', async () => {
+    const c = new NodeClient(make)
+    c.start()
+    const child = children[0]!
+    child.say(ok(child.lastId(), { programming_workspace: true }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(c.programmingSession).not.toBeNull()
+    const poll = c.request('node.info')
+    child.say(ok(child.lastId(), {}))
+    await poll
+    expect(c.programmingSession).toBeNull()
+    c.stop()
+  })
+
   it('passes notifications on as events, never as answers to a request', async () => {
     const c = new NodeClient(make)
     const seen: unknown[] = []

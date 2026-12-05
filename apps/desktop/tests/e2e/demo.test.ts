@@ -40,8 +40,8 @@ describe('demo flow', () => {
     await page.getByLabel('Name').fill('Demo Member')
     await page.getByRole('button', { name: 'Sign in to the demo company' }).click()
     await expect.poll(async () => (await page.getByRole('button', { name: /scopes synced/ }).count()) > 0, { timeout: 90_000, interval: 1000 }).toBe(true)
-    // The company brain is its own view; the workspace opens on the editor.
-    await page.getByRole('navigation', { name: 'Activity bar' }).getByRole('button', { name: 'Brain' }).click()
+    // Brain must be immediately usable without selecting a view or opening a folder.
+    expect(await page.getByRole('button', { name: 'Brain', exact: true }).getAttribute('aria-current')).toBe('page')
     await page.getByLabel('Search or ask').fill('checkout timeout europe')
     await page.getByRole('region', { name: 'Company brain' }).getByRole('button', { name: 'Search', exact: true }).click()
     const results = page.getByRole('list', { name: 'Results' })
@@ -49,5 +49,11 @@ describe('demo flow', () => {
     await page.getByRole('button', { name: /scopes synced/ }).click()
     const panel = page.getByRole('dialog', { name: 'Sync status' })
     expect(await panel.textContent()).toContain('Verified')
+    await page.getByRole('button', { name: /scopes synced/ }).click()
+    // Stage 1.1 isolates real providers. Ask must still reach its normal no-model response.
+    await page.getByRole('button', { name: 'Ask', exact: true }).click()
+    await page.getByText('No verified model is set up for answers.', { exact: false }).waitFor()
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await page.getByRole('heading', { name: 'Sign in to Library' }).waitFor()
   })
 })

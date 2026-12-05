@@ -37,7 +37,7 @@ pub struct Node<T: Transport> {
     /// Keychain and server address for development sign-in.
     dev: tokio::sync::RwLock<Option<(Arc<dyn crate::keychain::SecretStore>, String)>>,
     /// The programming workspace: project files, terminals and coding agents.
-    ide: Arc<crate::ide::Ide>,
+    ide: Option<Arc<crate::ide::Ide>>,
     /// Notifications for the app, taken by [`Node::serve`].
     events: std::sync::Mutex<Option<mpsc::UnboundedReceiver<Value>>>,
 }
@@ -71,14 +71,25 @@ fn to_result<V: serde::Serialize>(id: u64, v: &V) -> RpcResponse {
 
 impl<T: Transport> Node<T> {
     pub fn new(link: Arc<Link<T>>) -> Self {
-        let (tx, rx) = mpsc::unbounded_channel();
+        Self::with_programming_workspace(link, None)
+    }
+
+    /// Decide once per process. No RPC or session change can enable this later.
+    pub fn with_programming_workspace(link: Arc<Link<T>>, setting: Option<&str>) -> Self {
+        let (ide, events) =
+            if cfg!(all(development_profile, debug_assertions)) && setting == Some("1") {
+                let (tx, rx) = mpsc::unbounded_channel();
+                (Some(Arc::new(crate::ide::Ide::new(tx))), Some(rx))
+            } else {
+                (None, None)
+            };
         Self {
             link,
             brain: tokio::sync::RwLock::new(None),
             ask_model: tokio::sync::RwLock::new(None),
             dev: tokio::sync::RwLock::new(None),
-            ide: Arc::new(crate::ide::Ide::new(tx)),
-            events: std::sync::Mutex::new(Some(rx)),
+            ide,
+            events: std::sync::Mutex::new(events),
         }
     }
 
@@ -191,6 +202,7 @@ impl<T: Transport> Node<T> {
                     version: env!("CARGO_PKG_VERSION").into(),
                     protocol: PROTOCOL_VERSION,
                     platform: format!("{}-{}", std::env::consts::OS, std::env::consts::ARCH),
+                    programming_workspace: self.ide.is_some(),
                 },
             ),
             "session.state" => to_result(id, &self.session_state().await),
@@ -216,7 +228,9 @@ impl<T: Transport> Node<T> {
                 }
             }
             "session.sign_out" => {
-                self.ide.close_all();
+                if let Some(ide) = &self.ide {
+                    ide.close_all();
+                }
                 self.link.sign_out().await;
                 *self.brain.write().await = None;
                 to_result(id, &self.session_state().await)
@@ -224,13 +238,17 @@ impl<T: Transport> Node<T> {
             m @ ("local.sync_status" | "local.context" | "local.ask") => {
                 self.local(id, m, &req.params).await
             }
-            m if m.starts_with("local.workspace.")
-                || m.starts_with("local.fs.")
-                || m.starts_with("local.terminal.")
-                || m.starts_with("local.agent.")
-                || m == "local.permissions.decide" =>
-            {
-                match self.ide.handle(m, &req.params).await {
+            m if decl.requires_programming_workspace() => {
+                let Some(ide) = &self.ide else {
+                    return RpcResponse::err(
+                        id,
+                        LibraryError::new(
+                            ErrorCode::Unavailable,
+                            "The programming workspace is disabled.",
+                        ),
+                    );
+                };
+                match ide.handle(m, &req.params).await {
                     Ok(v) => RpcResponse::ok(id, v),
                     Err(e) => RpcResponse::err(id, e),
                 }

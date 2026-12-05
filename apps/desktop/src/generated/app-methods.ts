@@ -113,3 +113,29 @@ export const PUSH_EVENTS = [
   "terminal.output",
   "terminal.exited",
 ] as const;
+
+/** Only available when node.info reports programming_workspace. */
+export const PROGRAMMING_METHODS = [
+  "local.permissions.decide",
+  "local.workspace.open",
+  "local.workspace.current",
+  "local.fs.list",
+  "local.fs.read",
+  "local.fs.write",
+  "local.terminal.open",
+  "local.terminal.input",
+  "local.terminal.resize",
+  "local.terminal.close",
+  "local.agent.providers",
+  "local.agent.start",
+  "local.agent.prompt",
+  "local.agent.cancel",
+  "local.agent.close",
+] as const;
+
+export const PROGRAMMING_EVENTS = [
+  "permission.requested",
+  "agent.update",
+  "terminal.output",
+  "terminal.exited",
+] as const;

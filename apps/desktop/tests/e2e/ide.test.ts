@@ -38,7 +38,7 @@ describe('programming workspace', () => {
       ctx.skip()
     }
     app = await electron.launch({
-      args: [join(root, 'out/main/index.js'), '--no-sandbox'],
+      args: [join(root, 'out/main/index.js'), '--no-sandbox', `--user-data-dir=${join(dir, 'profile')}`],
       cwd: root,
       env: {
         ...env,
@@ -48,6 +48,7 @@ describe('programming workspace', () => {
         LIBRARY_DATA_DIR: join(dir, 'data'),
         LIBRARY_DEV_ALLOW_UNENCRYPTED_DISK: '1',
         LIBRARY_DEV_WORKSPACE: project,
+        LIBRARY_ENABLE_PROGRAMMING_WORKSPACE: '1',
       },
     })
     const page = await app.firstWindow()
@@ -63,6 +64,7 @@ describe('programming workspace', () => {
     // Explorer: the project's files, folders first.
     const tree = page.getByRole('tree', { name: 'Files' })
     await tree.getByRole('button', { name: 'src' }).click({ timeout: 60_000 })
+    expect(await page.evaluate(() => window.library.invoke('node.info'))).toMatchObject({ programming_workspace: true })
     await tree.getByRole('button', { name: 'hello.ts' }).click()
 
     // Editor: Monaco shows the file; an edit marks the tab unsaved and Ctrl+S writes it to disk.

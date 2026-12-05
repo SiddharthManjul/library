@@ -12,6 +12,7 @@ interface Props {
   onToggle(p: PaneId): void
   /** Shell controls (mode, layout) only show once a member is signed in. */
   signedIn: boolean
+  programming?: boolean
   modifier: string
   bridge: LibraryBridge
 }
@@ -24,7 +25,7 @@ function Toggle({ icon, label, on, onClick, keys }: { icon: IconName; label: str
   )
 }
 
-export function TopBar({ mode, onMode, layout, onToggle, signedIn, modifier, bridge }: Props) {
+export function TopBar({ mode, onMode, layout, onToggle, signedIn, programming = false, modifier, bridge }: Props) {
   return (
     <header className="topbar">
       <div className="topbar-inner">
@@ -40,11 +41,13 @@ export function TopBar({ mode, onMode, layout, onToggle, signedIn, modifier, bri
                 </button>
               ))}
             </div>
-            <button type="button" className="dept-switch" aria-label="Switch department" aria-haspopup="menu" aria-expanded="false" disabled>
-              <span className="dot" style={{ background: 'var(--dept-code)' }} aria-hidden="true" />
-              Programming
-              <Icon name="chevronDown" size={16} />
-            </button>
+            {programming ? (
+              <button type="button" className="dept-switch" aria-label="Switch department" aria-haspopup="menu" aria-expanded="false" disabled>
+                <span className="dot" style={{ background: 'var(--dept-code)' }} aria-hidden="true" />
+                Programming
+                <Icon name="chevronDown" size={16} />
+              </button>
+            ) : null}
             <button type="button" className="command" aria-label="Search or run a command" disabled>
               <Icon name="search" size={16} />
               <span>Search or run a command</span>

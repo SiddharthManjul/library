@@ -27,15 +27,19 @@ function linkLabel(v: NodeView): { text: string; tone: Tone } | null {
   }
 }
 
-export function StatusBar({ crumb, node, sync }: { crumb: string[]; node: NodeView; sync?: SyncView }) {
+export function StatusBar({ crumb, node, sync, programming = false }: { crumb: string[]; node: NodeView; sync?: SyncView; programming?: boolean }) {
   const n = nodeLabel(node)
   const l = linkLabel(node)
   return (
     <footer className="statusbar">
       <div className="statusbar-left">
-        <Icon name="terminal" size={16} />
-        <Icon name="branch" size={16} />
-        <Icon name="alert" size={16} />
+        {programming ? (
+          <>
+            <Icon name="terminal" size={16} />
+            <Icon name="branch" size={16} />
+            <Icon name="alert" size={16} />
+          </>
+        ) : null}
         <span className="crumb">
           {crumb.map((c, i) => (
             <span key={c}>

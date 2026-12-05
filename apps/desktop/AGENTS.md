@@ -10,6 +10,7 @@ Spec: README: Desktop app and local node, Interface and screens. Design: the bra
 - Keep `contextIsolation` and `sandbox` on and `nodeIntegration` off. No `webview`, no remote content, no new permissions.
 - Shortcuts use Ctrl on Windows and Linux. Every control has an accessible name and a visible focus ring.
 - Every screen handles loading, empty, error, offline, sealed and no-permission states.
+- Start signed-in members on Brain by default. Only mount programming tools for a signed-in, non-preview development session with explicit node support. Never infer support from a saved folder. Keep the generated programming method and event lists in sync through Rust tooling.
 
 ## Commands
 - `pnpm typecheck`, `pnpm lint`, `pnpm test` (unit, no display needed)

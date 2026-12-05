@@ -86,7 +86,11 @@ async fn run() {
         });
     }
 
-    let node = Arc::new(Node::new(link.clone()));
+    let workspace = std::env::var("LIBRARY_ENABLE_PROGRAMMING_WORKSPACE").ok();
+    let node = Arc::new(Node::with_programming_workspace(
+        link.clone(),
+        workspace.as_deref(),
+    ));
     node.set_dev_sign_in(store.clone(), gateway_url()).await;
     tokio::spawn(library_node::runtime::sync_loop(
         link.clone(),

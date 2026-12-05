@@ -75,6 +75,7 @@ export function useAgentSession(bridge: LibraryBridge, workspaceRoot: string | n
   const [starting, setStarting] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const idRef = useRef<number | null>(null)
+  const workspaceGeneration = useRef<symbol | null>(null)
   const filesRef = useRef(onFilesChanged)
   useEffect(() => {
     filesRef.current = onFilesChanged
@@ -91,6 +92,11 @@ export function useAgentSession(bridge: LibraryBridge, workspaceRoot: string | n
   }
   useEffect(() => {
     idRef.current = null
+    workspaceGeneration.current = Symbol()
+    return () => {
+      // A late session id must not send a prompt after the workspace closes or changes.
+      workspaceGeneration.current = null
+    }
   }, [workspaceRoot])
 
   const loadProviders = useCallback(
@@ -216,10 +222,12 @@ export function useAgentSession(bridge: LibraryBridge, workspaceRoot: string | n
         return
       }
       setStarting(true)
+      const generation = workspaceGeneration.current
       bridge
         .invoke('local.agent.start', { harness: choice.harness, model: choice.model || undefined, effort: choice.effort || undefined })
         .then(
           (r) => {
+            if (!generation || generation !== workspaceGeneration.current) return
             const id = (r as { id: number }).id
             idRef.current = id
             setSessionId(id)

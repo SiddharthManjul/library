@@ -39,6 +39,15 @@ fn method_names_are_unique_and_well_formed() {
 }
 
 #[test]
+fn older_node_info_defaults_to_no_programming_workspace() {
+    let info: library_protocol::NodeInfo = serde_json::from_value(serde_json::json!({
+        "name": "library-node", "version": "0.0.1", "protocol": 1, "platform": "linux-x86_64"
+    }))
+    .unwrap();
+    assert!(!info.programming_workspace);
+}
+
+#[test]
 fn every_method_rejects_a_caller_without_the_role() {
     for m in METHODS {
         if let Access::Roles(roles) = m.access {

@@ -49,6 +49,28 @@ pub struct PushDecl {
     pub purpose: &'static str,
 }
 
+impl MethodDecl {
+    /// The node dispatches this whole group to the optional programming workspace.
+    /// Permission decisions currently apply only to interactive coding sessions.
+    pub fn requires_programming_workspace(&self) -> bool {
+        self.link == Link::AppToNode
+            && (self.name.starts_with("local.workspace.")
+                || self.name.starts_with("local.fs.")
+                || self.name.starts_with("local.terminal.")
+                || self.name.starts_with("local.agent.")
+                || self.name == "local.permissions.decide")
+    }
+}
+
+impl PushDecl {
+    pub fn requires_programming_workspace(&self) -> bool {
+        matches!(
+            self.name,
+            "permission.requested" | "agent.update" | "terminal.output" | "terminal.exited"
+        )
+    }
+}
+
 const ADMIN: Access = Access::Roles(&[Role::Admin]);
 const ADMIN_LEAD: Access = Access::Roles(&[Role::Admin, Role::DepartmentLead]);
 const LEAD: Access = Access::Roles(&[Role::DepartmentLead]);
@@ -92,7 +114,7 @@ pub const METHODS: &[MethodDecl] = &[
         NS,
         S,
         false,
-        "Node name, version, protocol version and platform",
+        "Node name, version, protocol version, platform and programming workspace availability",
     ),
     m(
         "session.state",
@@ -835,7 +857,7 @@ pub const METHODS: &[MethodDecl] = &[
     ),
 ];
 
-/// Notifications the gateway pushes to a node on the same socket.
+/// Notifications on the gateway and app links.
 pub const PUSHES: &[PushDecl] = &[
     PushDecl {
         name: "sync.delta",

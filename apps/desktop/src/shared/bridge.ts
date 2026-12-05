@@ -1,8 +1,10 @@
-import { APP_METHODS, type AppMethod } from '../generated/app-methods'
+import { APP_METHODS, PROGRAMMING_EVENTS, PROGRAMMING_METHODS, type AppMethod } from '../generated/app-methods'
 
 /** Methods only the main process calls: opening a project follows the member's own folder choice. */
 export const MAIN_ONLY: ReadonlySet<AppMethod> = new Set<AppMethod>(['local.workspace.open'])
 const allowed: ReadonlySet<string> = new Set(APP_METHODS.filter((m) => !MAIN_ONLY.has(m)))
+const programmingMethods: ReadonlySet<string> = new Set(PROGRAMMING_METHODS)
+const programmingEvents: ReadonlySet<string> = new Set(PROGRAMMING_EVENTS)
 const MAX_PARAMS_BYTES = 256 * 1024
 /** Saving a file carries the whole file (the node takes up to 2 MiB of text). */
 const LARGE_PARAMS: Readonly<Record<string, number>> = { 'local.fs.write': 5 * 1024 * 1024 }
@@ -10,8 +12,9 @@ const LARGE_PARAMS: Readonly<Record<string, number>> = { 'local.fs.write': 5 * 1
 export type Checked = { ok: true; method: string; params: Record<string, unknown> } | { ok: false; reason: string }
 
 /** Everything the renderer sends to the node passes this check, in both the preload and the main process. */
-export function checkInvoke(method: unknown, params: unknown): Checked {
+export function checkInvoke(method: unknown, params: unknown, programming = false): Checked {
   if (typeof method !== 'string' || !allowed.has(method)) return { ok: false, reason: 'unknown method' }
+  if (!programming && programmingMethods.has(method)) return { ok: false, reason: 'programming workspace disabled' }
   const p = params ?? {}
   if (typeof p !== 'object' || Array.isArray(p) || Object.getPrototypeOf(p) !== Object.prototype) {
     return { ok: false, reason: 'params must be a plain object' }
@@ -36,8 +39,8 @@ export function isWindowAction(a: unknown): a is WindowAction {
 /** Node notifications the renderer may receive. Everything else the node sends stays in the main process. */
 export const NODE_EVENTS = ['agent.update', 'permission.requested', 'terminal.output', 'terminal.exited'] as const
 export type NodeEvent = (typeof NODE_EVENTS)[number]
-export function isNodeEvent(e: unknown): e is NodeEvent {
-  return typeof e === 'string' && (NODE_EVENTS as readonly string[]).includes(e)
+export function isNodeEvent(e: unknown, programming = false): e is NodeEvent {
+  return typeof e === 'string' && (NODE_EVENTS as readonly string[]).includes(e) && (programming || !programmingEvents.has(e))
 }
 
 export const WORKSPACE_ACTIONS = ['pick', 'restore'] as const

@@ -323,6 +323,24 @@
       "claimed_by": null,
       "passes": false,
       "notes": "Deferred by the founder on 26 Nov 2026; the session core it feeds (P0-10) is done."
+    },
+    {
+      "id": "P0-17",
+      "title": "Restrict the local programming workspace to opted-in development sessions (Stage 1.2, ADR 0016).",
+      "phase": "P0",
+      "area": "crates/protocol, crates/node, apps/desktop",
+      "depends_on": ["P0-12", "P0-15"],
+      "spec_refs": ["ADR 0016", "contracts/protocol.md", "plan/implementation.md"],
+      "acceptance": [
+        "The node reports workspace availability. Default, invalid, preview and packaged launches cannot open a project. A release node refuses all programming calls even with explicit opt-in.",
+        "A signed-in member starts on Brain by default. Saved folders stay closed. Search, Ask and sync remain available. Reconnects discard stale access.",
+        "An opted-in development session can use the existing workspace. Automated tests keep live providers disabled. Verify on Linux and native Windows."
+      ],
+      "startup_check": "Check node.info, both Electron access paths and the release refusal test.",
+      "status": "claimed",
+      "claimed_by": "Codex",
+      "passes": false,
+      "notes": "Stage 1.2 checks passed locally on Linux and native Windows, including unpacked releases. Three other Windows tests also fail on the Stage 1.1 baseline. Hosted verification remains pending. See progress.md."
     }
   ]
 }

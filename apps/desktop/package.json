@@ -25,7 +25,7 @@
     "package:linux": "pnpm build && pnpm package:node:linux && electron-builder --linux deb AppImage --publish never",
     "package:win": "pnpm build && pnpm package:node:win && electron-builder --win appx --publish never",
     "package:node:linux": "node scripts/build-node.mjs --release",
-    "package:node:win": "cargo build --release -p library-node --manifest-path ../../Cargo.toml",
+    "package:node:win": "node scripts/build-node.mjs --release",
     "package:dir": "pnpm build && pnpm package:node:linux && electron-builder --linux dir --publish never"
   },
   "devDependencies": {

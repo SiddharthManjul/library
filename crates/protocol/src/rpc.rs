@@ -121,6 +121,9 @@ pub struct NodeInfo {
     pub version: String,
     pub protocol: u32,
     pub platform: String,
+    // Older nodes omit the capability. Sign-in is still required when enabled.
+    #[serde(default)]
+    pub programming_workspace: bool,
 }
 
 /// How the node's connection to the gateway is doing. Shown to the member in words, never colour alone.

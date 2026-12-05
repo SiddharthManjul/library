@@ -9,5 +9,5 @@ export function liveIdeRequested(source: NodeJS.ProcessEnv): boolean {
 }
 
 export function electronTestEnv(source: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  return { ...source, LIBRARY_DISABLE_PROVIDERS: '1' }
+  return { ...source, LIBRARY_DISABLE_PROVIDERS: '1', LIBRARY_ENABLE_PROGRAMMING_WORKSPACE: '0' }
 }

@@ -2,7 +2,7 @@
 
 Approved direction · 5 December 2026 · Active until the handoff below
 
-**Start here.** Stage 0 is complete. Stage 1.1 covers automated test isolation only. See [progress](progress.md) for local evidence and outstanding checks. Stop for founder approval before Stage 1.2 or any further Git write.
+**Start here.** Stage 0 is complete and Stage 1.1 was committed locally as `f552c2d`. Stage 1.2 covers programming workspace isolation. See [progress](progress.md) for evidence and outstanding checks. Stop for founder approval before staging, committing, pushing or starting Stage 1.3.
 
 ## How to use this file
 
@@ -12,11 +12,26 @@ This file coordinates the six approved decisions below. Keep the founder's local
 2. Read-only inspection is allowed. Before changing anything, give the founder the exact scope, files, risks and checks. Wait for explicit approval for that batch. The decisions below settle direction. They do not authorize unrelated changes or later stages. Stop if scope changes.
 3. Work on the first ready item. If it needs a guide task, identify that task, explain the dependency and include only the necessary prerequisite in the approval request. Use its existing task ID and acceptance tests. Independent checks can proceed while a decision is pending.
 4. After approved work, record evidence in [progress.md](progress.md), including files, tests, skips, remaining risks and the next action. Update the corresponding task and checkbox only when its criteria are met. Only CI sets `passes`. Keep local results, hosted results and founder decisions separate.
-5. No push, publication, merge or remote CI trigger is authorized. The only planned commits are the two local baselines below, after backup and review of the exact file groups. Ask separately before any further Git write.
+5. No push, publication, merge or remote CI trigger is authorized. The two baselines and Stage 1.1 were committed locally with founder approval. Ask separately before any further Git write.
 
 If the private guide is unavailable, use the linked task records for the work they cover. Ask the founder for any missing dependency or decision. Do not reconstruct the private guide in the repository.
 
 ## Work queue
+
+### Stage 1.2 · Programming workspace isolation
+
+The founder approved default-off development access, Company Brain as the temporary landing view and a Rust capability enforced by the desktop. Track this contract change in P0-17 and [proposed ADR 0016](../docs/decisions/0016-development-only-programming-workspace.md).
+
+- [x] Report availability through `node.info`. Generate the desktop method and event lists from Rust. Require the exact opt-in at development startup and keep release nodes disabled.
+- [x] Reject all 15 programming calls when off. Keep membership checks, ordinary Brain calls and Stage 1.1 provider isolation independent.
+- [x] Protect both Electron request paths, including folder selection and restoration. Keep saved preferences untouched when off. Discard stale access after restart.
+- [x] Start on Brain by default. Preserve the shared shell, sync and Agent area. Only mount project tools and coding sessions in enabled, signed-in development windows.
+- [x] Verify both modes, direct release restrictions and unpacked release behaviour on Linux and native Windows. See the progress log for the three pre-existing Windows failures.
+- [ ] Resolve the separate Windows failures with approval and confirm hosted checks when a remote run is authorized.
+
+Keep the existing editor and provider code. Stage 1.3 covers measured coding permissions, Stage 1.4 covers editor safety and Stage 1.5 covers demo sign-in. None of those is completed by hiding programming tools.
+
+### Approved decisions across stages
 
 | Order | Work | When it can start | Where it belongs |
 | --- | --- | --- | --- |

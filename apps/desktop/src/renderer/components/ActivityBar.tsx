@@ -27,11 +27,12 @@ export const BOTTOM_VIEWS: View[] = [
 export const ALL_VIEWS = [...TOP_VIEWS, ...COMPANY_VIEWS, ...BOTTOM_VIEWS]
 
 interface Props {
+  programming: boolean
   active: string
   onSelect(id: string): void
 }
 
-export function ActivityBar({ active, onSelect }: Props) {
+export function ActivityBar({ programming, active, onSelect }: Props) {
   const item = (v: View) => (
     <button key={v.id} type="button" className="activity-btn" aria-label={v.label} title={v.label} aria-current={active === v.id ? 'page' : undefined} onClick={() => onSelect(v.id)}>
       <Icon name={v.icon} size={22} />
@@ -39,8 +40,12 @@ export function ActivityBar({ active, onSelect }: Props) {
   )
   return (
     <nav className="activity pane" aria-label="Activity bar">
-      <div className="activity-group">{TOP_VIEWS.map(item)}</div>
-      <div className="activity-sep" aria-hidden="true" />
+      {programming ? (
+        <>
+          <div className="activity-group">{TOP_VIEWS.map(item)}</div>
+          <div className="activity-sep" aria-hidden="true" />
+        </>
+      ) : null}
       <div className="activity-group">{COMPANY_VIEWS.map(item)}</div>
       <div className="activity-group activity-bottom">{BOTTOM_VIEWS.map(item)}</div>
     </nav>

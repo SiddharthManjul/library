@@ -8,7 +8,7 @@ Task status is one of `todo`, `claimed`, `blocked`, `done`. Only CI sets `passes
 
 | Phase | Name | Tasks | Exit gate |
 | --- | --- | --- | --- |
-| P0 | Foundation | 16 | Apply the adjusted gate below. Provider login has its own P0-16 gate. |
+| P0 | Foundation | 17 | Apply the adjusted gate below. Provider login has its own P0-16 gate. P0-17 tracks the local workspace contract. |
 | P1 | Trust core | 9 | audit chain verifier passes; log-redaction test finds no secret; every method rejects without role, scope or plan. |
 | P2 | Ingest and quarantine | 9 | forged and replayed webhooks rejected; injection corpus produces no instruction-bearing output. |
 | P3 | Brain core | 12 | replaying the event log gives identical state roots; extraction eval at its threshold (F1 0.85). |

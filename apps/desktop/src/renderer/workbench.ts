@@ -28,7 +28,7 @@ export interface Workbench {
 }
 
 /** The open project, its editor tabs, and which files have unsaved edits. */
-export function useWorkbench(bridge: LibraryBridge, enabled: boolean): Workbench {
+export function useWorkbench(bridge: LibraryBridge): Workbench {
   const [workspace, setWorkspace] = useState<WorkspaceInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [tabs, setTabs] = useState<string[]>([])
@@ -49,9 +49,8 @@ export function useWorkbench(bridge: LibraryBridge, enabled: boolean): Workbench
   }, [])
 
   useEffect(() => {
-    if (!enabled) return
     bridge.workspace('restore').then(opened, () => undefined)
-  }, [bridge, enabled, opened])
+  }, [bridge, opened])
 
   const pick = useCallback(() => {
     setError(null)

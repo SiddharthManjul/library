@@ -13,6 +13,8 @@ import { contentSecurityPolicy, isAppUrl, isSafeExternalUrl } from './security'
 const isDev = !app.isPackaged
 const devUrl = isDev ? process.env['ELECTRON_RENDERER_URL'] : undefined
 const previewShell = isDev && process.env['LIBRARY_PREVIEW_SHELL'] === '1'
+const childEnv = nodeEnv(process.env, app.isPackaged)
+const programmingRequested = childEnv.LIBRARY_ENABLE_PROGRAMMING_WORKSPACE === '1'
 
 /** Window chrome colours come from the brand tokens (Ice Dark, the default theme). */
 function brandColour(name: string): string {
@@ -30,8 +32,10 @@ const node = new NodeClient(() => {
     override: process.env['LIBRARY_NODE_PATH'],
   })
   // Explicit argument list, no shell, and a minimal environment.
-  return spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: nodeEnv(process.env, app.isPackaged) }) as unknown as ChildLike
+  return spawn(bin, [], { stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true, env: childEnv }) as unknown as ChildLike
 })
+
+const programmingSession = () => programmingRequested ? node.programmingSession : null
 
 let win: BrowserWindow | null = null
 
@@ -59,7 +63,7 @@ function createWindow(): void {
       allowRunningInsecureContent: false,
       spellcheck: false,
       devTools: isDev,
-      additionalArguments: previewShell ? ['--library-preview-shell'] : [],
+      additionalArguments: previewShell ? ['--library-preview-shell'] : programmingRequested ? ['--library-programming-workspace'] : [],
     },
   })
   win.once('ready-to-show', () => win?.show())
@@ -96,16 +100,23 @@ function harden(): void {
 const ASK_TIMEOUT_MS = 200_000
 
 function wireIpc(): void {
+  let accountChange = 0
   ipcMain.handle('library:invoke', async (event, method: unknown, params: unknown) => {
     // Only our own window's top frame may talk to the node.
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) {
       throw new Error('Blocked: unknown sender.')
     }
-    const checked = checkInvoke(method, params)
+    const session = programmingSession()
+    const checked = checkInvoke(method, params, session !== null)
     if (!checked.ok) throw new Error(`Blocked: ${checked.reason}.`)
+    if (checked.method === 'session.sign_out' || checked.method === 'session.dev_sign_in') accountChange++
     try {
       // An answer runs a CLI model, which can take far longer than a local lookup (the node gives a locked job 180 s).
-      return await node.request(checked.method, checked.params, checked.method === 'local.ask' ? ASK_TIMEOUT_MS : undefined)
+      const result = await node.request(checked.method, checked.params, checked.method === 'local.ask' ? ASK_TIMEOUT_MS : undefined)
+      if (checked.method === 'node.info') {
+        return { ...(result as object), programming_workspace: session !== null && session === programmingSession() }
+      }
+      return result
     } catch (e) {
       if (e instanceof RpcFailure) throw new Error(e.message, { cause: e })
       throw new Error('The local node is not available.', { cause: e })
@@ -124,17 +135,28 @@ function wireIpc(): void {
   ipcMain.handle('library:workspace', async (event, action: unknown): Promise<WorkspaceInfo | null> => {
     if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame) throw new Error('Blocked: unknown sender.')
     if (!isWorkspaceAction(action)) throw new Error('Blocked: unknown workspace action.')
-    let path: string | undefined
-    if (action === 'pick') {
-      const r = await dialog.showOpenDialog(win, { title: 'Open folder', properties: ['openDirectory'] })
-      path = r.canceled ? undefined : r.filePaths[0]
-    } else {
-      // Development runs may name the folder up front; an installed app reopens the member's last choice.
-      path = (isDev ? process.env['LIBRARY_DEV_WORKSPACE'] : undefined) || lastWorkspace()
-    }
-    if (!path || !isAbsolute(path) || !isDir(path)) return null
+    const session = programmingSession()
+    if (!session) throw new Error('Blocked: programming workspace disabled.')
+    const account = accountChange
+    const owner = win
+    const current = () => session === programmingSession() && account === accountChange
+      && owner === win && event.senderFrame === owner.webContents.mainFrame
     try {
+      // Check membership before opening a native dialog or reading the saved folder.
+      // Rust independently checks membership on local.workspace.open.
+      const state = await node.request('session.state') as { state?: unknown } | null
+      if (!current() || state?.state !== 'signed_in') return null
+      let path: string | undefined
+      if (action === 'pick') {
+        const r = await dialog.showOpenDialog(owner, { title: 'Open folder', properties: ['openDirectory'] })
+        if (!current() || r.canceled) return null
+        path = r.filePaths[0]
+      } else {
+        path = process.env['LIBRARY_DEV_WORKSPACE'] || lastWorkspace()
+      }
+      if (!path || !isAbsolute(path) || !isDir(path)) return null
       const info = (await node.request('local.workspace.open', { path })) as WorkspaceInfo
+      if (!current()) return null
       rememberWorkspace(info.root)
       return info
     } catch (e) {
@@ -145,7 +167,7 @@ function wireIpc(): void {
   node.on('status', (status: string) => win?.webContents.send('library:node-status', status))
   // Only the notifications the renderer handles are passed on.
   node.on('notification', (name: unknown, params: unknown) => {
-    if (isNodeEvent(name)) win?.webContents.send('library:node-event', name, params)
+    if (isNodeEvent(name, programmingSession() !== null)) win?.webContents.send('library:node-event', name, params)
   })
 }
 

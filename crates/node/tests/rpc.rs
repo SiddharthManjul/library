@@ -70,6 +70,10 @@ struct Rig {
 }
 
 async fn rig(signed_in: bool) -> Rig {
+    rig_with_workspace(signed_in, None).await
+}
+
+async fn rig_with_workspace(signed_in: bool, setting: Option<&str>) -> Rig {
     let store = Arc::new(MemoryStore::new());
     if signed_in {
         StoredSession {
@@ -95,7 +99,10 @@ async fn rig(signed_in: bool) -> Rig {
         link.connect(now_secs()).await.unwrap();
     }
     Rig {
-        node: Arc::new(Node::new(link)),
+        node: Arc::new(match setting {
+            None => Node::new(link),
+            Some(_) => Node::with_programming_workspace(link, setting),
+        }),
         calls,
     }
 }
@@ -142,6 +149,7 @@ async fn node_info_reports_version_and_protocol() {
     let r = rig(false).await;
     let rs = run(&r.node, req(1, "node.info", json!({})).into_bytes()).await;
     let v = rs[0].result.as_ref().unwrap();
+    assert_eq!(v["programming_workspace"], false);
     assert_eq!(
         (v["name"].as_str(), v["protocol"].as_i64()),
         (Some("library-node"), Some(1))
@@ -152,6 +160,97 @@ async fn node_info_reports_version_and_protocol() {
             .unwrap()
             .contains(std::env::consts::OS)
     );
+}
+
+async fn call(r: &Rig, method: &str, params: Value) -> RpcResponse {
+    let request = serde_json::from_str(&req(1, method, params)).unwrap();
+    r.node.handle(request).await
+}
+
+async fn assert_workspace_disabled(setting: Option<&str>) {
+    let signed_in = rig_with_workspace(true, setting).await;
+    let signed_out = rig_with_workspace(false, setting).await;
+    let info = call(&signed_in, "node.info", json!({}))
+        .await
+        .result
+        .unwrap();
+    assert_eq!(info["programming_workspace"], false);
+    let dir = library_node::providers::process::Scratch::new().unwrap();
+    let methods: Vec<_> = library_protocol::METHODS
+        .iter()
+        .filter(|m| m.requires_programming_workspace())
+        .collect();
+    assert_eq!(methods.len(), 15);
+    for method in methods {
+        let name = method.name;
+        let params = match name {
+            "local.workspace.open" => json!({"path": dir.0}),
+            "local.fs.write" => json!({"path": "blocked.txt", "text": "blocked"}),
+            _ => json!({}),
+        };
+        let denied = call(&signed_in, name, params.clone()).await;
+        assert_eq!(error_code(&denied), Some(ErrorCode::Unavailable), "{name}");
+        assert_eq!(
+            denied.error.unwrap().message,
+            "The programming workspace is disabled.",
+            "{name}"
+        );
+        let unauthenticated = call(&signed_out, name, params).await;
+        assert_eq!(
+            error_code(&unauthenticated),
+            Some(ErrorCode::Unauthenticated),
+            "{name}"
+        );
+        let forwarded = call(&signed_in, "remote.call", json!({"method": name})).await;
+        assert_eq!(forwarded.error.unwrap().code, -32601, "{name}");
+    }
+    assert!(!dir.0.join("blocked.txt").exists());
+    assert!(signed_in.calls.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn programming_workspace_defaults_off_and_rejects_invalid_settings() {
+    for setting in [None, Some(""), Some("0"), Some("true"), Some("1 ")] {
+        assert_workspace_disabled(setting).await;
+    }
+}
+
+#[cfg(not(all(development_profile, debug_assertions)))]
+#[tokio::test]
+async fn programming_workspace_release_refuses_even_explicit_opt_in() {
+    assert_workspace_disabled(Some("1")).await;
+}
+
+#[cfg(all(development_profile, debug_assertions))]
+#[tokio::test]
+async fn programming_workspace_opt_in_allows_project_io_only_while_signed_in() {
+    let r = rig_with_workspace(true, Some("1")).await;
+    let info = call(&r, "node.info", json!({})).await.result.unwrap();
+    assert_eq!(info["programming_workspace"], true);
+    let dir = library_node::providers::process::Scratch::new().unwrap();
+    call(&r, "local.workspace.open", json!({"path": dir.0}))
+        .await
+        .result
+        .unwrap();
+    call(
+        &r,
+        "local.fs.write",
+        json!({"path": "example.txt", "text": "hello"}),
+    )
+    .await
+    .result
+    .unwrap();
+    let read = call(&r, "local.fs.read", json!({"path": "example.txt"}))
+        .await
+        .result
+        .unwrap();
+    assert_eq!(read["text"], "hello");
+    call(&r, "session.sign_out", json!({}))
+        .await
+        .result
+        .unwrap();
+    let denied = call(&r, "local.workspace.current", json!({})).await;
+    assert_eq!(error_code(&denied), Some(ErrorCode::Unauthenticated));
 }
 
 #[tokio::test]
@@ -389,12 +488,22 @@ async fn many_requests_at_once_all_get_answers() {
 
 #[tokio::test]
 async fn the_binary_speaks_the_protocol_over_real_pipes() {
+    assert_binary_workspace(None, false);
+    assert_binary_workspace(Some("1"), cfg!(all(development_profile, debug_assertions)));
+}
+
+fn assert_binary_workspace(setting: Option<&str>, expected: bool) {
     use std::io::{BufRead, BufReader, Write};
     use std::process::{Command, Stdio};
     // A file store keeps this test independent of the host's keychain (CI runners have none).
     let dir = std::env::temp_dir().join(format!("library-node-rpc-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_library-node"))
+    let mut command = Command::new(env!("CARGO_BIN_EXE_library-node"));
+    command.env_remove("LIBRARY_ENABLE_PROGRAMMING_WORKSPACE");
+    if let Some(setting) = setting {
+        command.env("LIBRARY_ENABLE_PROGRAMMING_WORKSPACE", setting);
+    }
+    let mut child = command
         .env("LIBRARY_DISABLE_PROVIDERS", "1")
         .env("LIBRARY_GATEWAY_URL", "http://127.0.0.1:9")
         .env("LIBRARY_DEV_KEYCHAIN_FILE", dir.join("keychain.json"))
@@ -414,6 +523,8 @@ async fn the_binary_speaks_the_protocol_over_real_pipes() {
         line.contains("\"id\":9") && line.contains("library-node"),
         "{line}"
     );
+    let response: Value = serde_json::from_str(&line).unwrap();
+    assert_eq!(response["result"]["programming_workspace"], expected);
     drop(stdin);
     assert!(
         child.wait().unwrap().success(),

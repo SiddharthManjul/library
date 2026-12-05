@@ -102,3 +102,28 @@ Stage 1.1 is on `codex/stage-1-reliability-and-safety` from `af4c838`. The chang
 Both Linux packaged smoke tests passed on a fresh optimized build in a temporary directory. The bundled node matched Cargo's release binary byte for byte. The desktop CI command passed locally using the WSL display. The live command refused simulated CI even with its opt-in flag.
 
 Native Windows, the hosted virtual display and GitHub Actions remain unverified. P0-06 stays open. Real coding permission evidence belongs to Stage 1.3. Wait for separate founder approval before staging, committing, pushing or starting Stage 1.2.
+
+## 2026-12-05 to 2026-12-06 · Stage 1.2 · Programming workspace isolation
+
+Stage 1.1 was committed locally as `f552c2d`. Stage 1.2 is a separate working-tree change on the same branch. See [P0-17](P0.tasks.json), [proposed ADR 0016](../docs/decisions/0016-development-only-programming-workspace.md) and [launch instructions](../RUNNING.md).
+
+### Implementation
+
+- Rust decides once at startup. The node exposes `programming_workspace` through `node.info`. The protocol registry generates the desktop lists for 15 restricted calls and four notifications. A signed-in member still needs explicit development opt-in. A release node always refuses.
+- Electron checks both the ordinary bridge and the separate folder handler. Disabled sessions leave the saved project alone. Old replies cannot restore access after a restart. A delayed replacement can recover Brain through polling.
+- The shell starts on Brain by default. Shared layout controls, sync, Search, Ask and sign-out remain available. Project files, editor, terminal and coding controls load only in the enabled workspace. This does not verify provider permissions or remove programming dependencies from packages.
+- The launch scripts verify the node build path. CI exercises both desktop modes and the direct release refusal on Windows and Linux. No hosted run was triggered.
+
+### Local verification
+
+- Ubuntu WSL passed all 349 ordinary Rust tests, including 12 database isolation tests against disposable Postgres. Five ignored tests were excluded. The Linux keychain test passed separately. Formatting, strict workspace Clippy, spec copies, generated contract checks and repeat generation passed.
+- Both platforms passed TypeScript, lint, desktop builds and 82 unit tests each. No signed-in provider was called. Ask reached its expected unavailable response without a verified model.
+- Linux passed all 17 desktop end-to-end tests, both direct release checks and both unpacked release checks. The bundled node matched the optimized binary. One intermediate run timed out waiting for the unsaved marker after a successful write. The unchanged editor test then passed twice alone and again in the full suite. The cause remains unconfirmed.
+- Native Windows passed all nine desktop smoke tests. The wider Rust run reported 111 passed, three failed and five ignored. All 15 RPC tests passed. Four scripted tests initially found the Windows Store alias and passed with a working Python interpreter. The Windows Credential Manager test passed separately.
+- On Windows the signed-in release test denied all 15 programming calls. The release binary also reported the feature off when launched directly with the flag set. Both unpacked Windows release tests passed and the bundled binary matched Cargo's output. The Windows copy matched all 36 changed source, contract and test files. Neither platform check installed or published a package.
+
+### Remaining issues
+
+- The same three Windows failures reproduced in a separately rebuilt copy of Stage 1.1. The standalone terminal test timed out waiting for output. A separate check through the real desktop terminal returned the expected arithmetic result. Two replica tests failed with `Store` when reopening data after tampering or changing the scope key. Investigate separately before treating Windows CI as green.
+- In the opted-in workspace, a coding session still starting during a project switch may outlive its original view. The renderer ignores the late start result. Node-side cleanup in this race needs separate investigation alongside session lifecycle work.
+- Keep P0-17 open pending hosted verification. No CI pass has been set manually. Obtain approval before any Git write or Stage 1.3.

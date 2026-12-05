@@ -45,6 +45,7 @@ interface Pending {
  */
 export class NodeClient extends EventEmitter {
   private child: ChildLike | null = null
+  private workspace: symbol | null = null
   private nextId = 1
   private pending = new Map<number, Pending>()
   private buffer = ''
@@ -63,6 +64,11 @@ export class NodeClient extends EventEmitter {
 
   getStatus(): NodeStatus {
     return this.status
+  }
+
+  /** Each opt-in node gets a distinct token so a folder picker cannot outlive its node. */
+  get programmingSession(): symbol | null {
+    return this.status === 'ready' ? this.workspace : null
   }
 
   start(): void {
@@ -90,7 +96,7 @@ export class NodeClient extends EventEmitter {
       return Promise.reject(new Error('The local node is not running.'))
     }
     const id = this.nextId++
-    return new Promise((resolve, reject) => {
+    const response = new Promise<unknown>((resolve, reject) => {
       const timer = setTimeout(() => {
         this.pending.delete(id)
         reject(new Error('The local node did not answer in time.'))
@@ -104,10 +110,25 @@ export class NodeClient extends EventEmitter {
         reject(new Error('The local node is not reachable.'))
       }
     })
+    if (method !== 'node.info') return response
+    // Only the startup handshake grants access. A failed or incompatible poll revokes it.
+    return response.then(
+      info => {
+        if (child === this.child && !supportsProgramming(info)) this.workspace = null
+        return info
+      },
+      error => {
+        if (child === this.child) this.workspace = null
+        throw error
+      },
+    )
   }
 
   private launch(status: NodeStatus): void {
     this.buffer = ''
+    // The token stays inaccessible until the handshake succeeds. Any missing or
+    // invalid capability clears it for this child's lifetime, even during startup.
+    this.workspace = Symbol()
     this.setStatus(status)
     let child: ChildLike
     try {
@@ -199,4 +220,8 @@ export class NodeClient extends EventEmitter {
     this.status = s
     this.emit('status', s)
   }
+}
+
+function supportsProgramming(info: unknown): boolean {
+  return typeof info === 'object' && info !== null && 'programming_workspace' in info && info.programming_workspace === true
 }

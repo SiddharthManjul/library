@@ -37,5 +37,8 @@ export function nodeEnv(source: Readonly<Record<string, string | undefined>>, is
     const v = source[name]
     if (v !== undefined) out[name] = v
   }
+  if (!isPackaged && source.LIBRARY_PREVIEW_SHELL !== '1' && source.LIBRARY_ENABLE_PROGRAMMING_WORKSPACE === '1') {
+    out.LIBRARY_ENABLE_PROGRAMMING_WORKSPACE = '1'
+  }
   return out
 }

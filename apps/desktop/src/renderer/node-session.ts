@@ -18,26 +18,38 @@ export type NodeView =
 export function useNode(bridge: LibraryBridge): NodeView {
   const [view, setView] = useState<NodeView>({ phase: 'connecting' })
   useEffect(() => {
-    let live = true
+    // A reply from a previous node must never re-enable its workspace after a restart.
+    let generation = 0
+    let poll: ReturnType<typeof setTimeout> | undefined
     const load = async () => {
+      const request = ++generation
       try {
         const [info, session] = await Promise.all([bridge.invoke('node.info'), bridge.invoke('session.state')])
-        if (live) setView({ phase: 'ready', info: info as NodeInfo, session: session as SessionState })
+        if (request === generation) setView({ phase: 'ready', info: info as NodeInfo, session: session as SessionState })
       } catch {
-        if (live) setView({ phase: 'unavailable' })
+        if (request === generation) setView({ phase: 'unavailable' })
       }
+      // Check sign-in again after this request finishes, without overlapping slow polls.
+      if (request === generation) poll = setTimeout(load, 3000)
     }
-    void load()
-    // Sign-in and sign-out happen in the node; look again every few seconds so the screen follows.
-    const poll = setInterval(() => void load(), 3000)
-    const off = bridge.onNodeStatus((s) => {
-      if (s === 'ready') void load()
-      else if (s === 'failed') setView({ phase: 'unavailable' })
-      else if (s === 'restarting') setView({ phase: 'connecting' })
+    const invalidate = () => {
+      generation++
+      clearTimeout(poll)
+    }
+    const off = bridge.onNodeStatus((status) => {
+      invalidate()
+      if (status === 'ready') void load()
+      else if (status === 'starting' || status === 'restarting') {
+        setView({ phase: 'connecting' })
+        // A slow startup handshake can time out without emitting ready. Keep
+        // checking so Brain can recover without trusting the previous node.
+        poll = setTimeout(load, 3000)
+      }
+      else setView({ phase: 'unavailable' })
     })
+    void load()
     return () => {
-      live = false
-      clearInterval(poll)
+      invalidate()
       off()
     }
   }, [bridge])

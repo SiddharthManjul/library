@@ -1,6 +1,8 @@
 // End to end: the real Electron app, the real node binary. Needs a display (WSLg, a desktop, or xvfb).
 // `--no-sandbox` is for this test only (CI containers lack the SUID helper); installed apps run sandboxed.
-import { existsSync, mkdirSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright-core'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -12,18 +14,21 @@ const nodeBin = resolve(root, '../../target/debug', exe)
 const shots = join(root, 'tests/e2e/shots')
 
 let app: ElectronApplication | null = null
+let profile: string | undefined
 afterEach(async () => {
   await app?.close().catch(() => undefined)
   app = null
+  if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 3 })
+  profile = undefined
 })
 
 async function launch(extraEnv: Record<string, string> = {}): Promise<Page> {
   if (!existsSync(nodeBin)) throw new Error(`build the node first: cargo build -p library-node (${nodeBin})`)
   mkdirSync(shots, { recursive: true })
   app = await electron.launch({
-    args: [join(root, 'out/main/index.js'), '--no-sandbox'],
+    args: [join(root, 'out/main/index.js'), '--no-sandbox', ...(profile ? [`--user-data-dir=${profile}`] : [])],
     cwd: root,
-    env: { ...electronTestEnv({ ...process.env, ...extraEnv }), LIBRARY_NODE_PATH: nodeBin },
+    env: { ...electronTestEnv(process.env), ...extraEnv, LIBRARY_NODE_PATH: nodeBin },
   })
   const page = await app.firstWindow()
   // The window stays hidden until its first paint; interacting before that makes screenshots race.
@@ -33,6 +38,43 @@ async function launch(extraEnv: Record<string, string> = {}): Promise<Page> {
 }
 
 describe('library desktop', () => {
+  // Exercise both modes on Windows and Linux without a server, real credentials or provider usage.
+  it.each([false, true])('respects the programming opt-in with a remembered folder (enabled=%s)', async (enabled) => {
+    profile = mkdtempSync(join(tmpdir(), 'library-workspace-'))
+    const project = join(profile, 'project')
+    mkdirSync(project)
+    writeFileSync(join(project, 'fixture.txt'), 'unchanged')
+    const remembered = join(profile, 'workspace.json')
+    const original = JSON.stringify({ root: project }, null, 2)
+    writeFileSync(remembered, original)
+    const store = join(profile, 'session.json')
+    const session = { tenant_id: randomUUID(), user_id: randomUUID(), access: 'offline', refresh: 'offline', access_expires_at: 4102444800 }
+    writeFileSync(store, JSON.stringify({ 'session-v1': JSON.stringify(session) }))
+    const page = await launch({
+      LIBRARY_GATEWAY_URL: 'http://127.0.0.1:9',
+      LIBRARY_DEV_KEYCHAIN_FILE: store,
+      LIBRARY_DATA_DIR: join(profile, 'data'),
+      LIBRARY_ENABLE_PROGRAMMING_WORKSPACE: enabled ? '1' : '0',
+      LIBRARY_DEV_WORKSPACE: '',
+      LIBRARY_PREVIEW_SHELL: '0',
+    })
+    await page.getByRole('navigation', { name: 'Activity bar' }).waitFor()
+    expect(await page.evaluate(() => window.library.invoke('node.info'))).toMatchObject({ programming_workspace: enabled })
+    if (enabled) {
+      await page.getByRole('tree', { name: 'Files' }).getByRole('button', { name: 'fixture.txt' }).waitFor()
+      expect(await page.evaluate(() => window.library.invoke('local.fs.read', { path: 'fixture.txt' }))).toEqual({ text: 'unchanged' })
+      return
+    }
+    await page.getByRole('region', { name: 'Company brain' }).waitFor()
+    expect(await page.getByRole('button', { name: 'Explorer' }).count()).toBe(0)
+    await expect(page.evaluate(() => window.library.workspace('restore'))).rejects.toThrow(/blocked|disabled|unavailable/i)
+    await expect(page.evaluate(() => window.library.invoke('local.fs.write', { path: 'fixture.txt', text: 'changed' }))).rejects.toThrow(/blocked|disabled|unavailable/i)
+    await page.keyboard.press('Control+Backquote')
+    expect(await page.locator('.xterm, .monaco-editor').count()).toBe(0)
+    expect(readFileSync(remembered, 'utf8')).toBe(original)
+    expect(readFileSync(join(project, 'fixture.txt'), 'utf8')).toBe('unchanged')
+  })
+
   it('starts the node and shows the sign-in screen', async () => {
     const page = await launch()
     await page.getByRole('heading', { name: 'Sign in to Library' }).waitFor()

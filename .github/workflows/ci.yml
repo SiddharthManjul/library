@@ -115,6 +115,9 @@ jobs:
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: apps/desktop/package.json
+      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+        with:
+          tool: cargo-nextest
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
@@ -136,3 +139,19 @@ jobs:
             xvfb-run -a pnpm test:e2e tests/e2e/app.test.ts
             xvfb-run -a pnpm test:e2e:packaged
           '
+      - name: release node rejects programming even with explicit opt-in
+        working-directory: .
+        env:
+          LIBRARY_ENABLE_PROGRAMMING_WORKSPACE: '1'
+        run: cargo nextest run --release --locked -p library-node --test rpc --no-tests=fail -- --exact programming_workspace_release_refuses_even_explicit_opt_in
+      - name: package and test the release layout (Windows)
+        if: runner.os == 'Windows'
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: |
+          pnpm package:node:win
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          pnpm exec electron-builder --win dir --publish never
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:LIBRARY_PACKAGED_APP = (Resolve-Path 'dist/win-unpacked/Library.exe').Path
+          pnpm exec vitest run --config vitest.packaged.config.ts

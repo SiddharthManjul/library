@@ -19,6 +19,17 @@ const parent = {
 }
 
 describe('node environment', () => {
+  it('passes only an exact programming opt-in to a non-preview development node', () => {
+    const key = 'LIBRARY_ENABLE_PROGRAMMING_WORKSPACE'
+    const enabled = { [key]: '1', LIBRARY_DISABLE_PROVIDERS: '1' }
+    expect(nodeEnv(enabled, false)).toEqual(enabled)
+    expect(nodeEnv(enabled, true)).not.toHaveProperty(key)
+    expect(nodeEnv({ ...enabled, LIBRARY_PREVIEW_SHELL: '1' }, false)).not.toHaveProperty(key)
+    for (const value of [undefined, '', '0', 'true', '1 ']) {
+      expect(nodeEnv({ [key]: value }, false)).not.toHaveProperty(key)
+    }
+  })
+
   it('disables providers through both Electron launch paths even with inherited live settings', () => {
     const inherited = { npm_lifecycle_event: 'test:e2e', LIBRARY_E2E_AGENT: '1', LIBRARY_DISABLE_PROVIDERS: '0' }
     expect(liveIdeRequested(inherited)).toBe(false)

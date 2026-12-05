@@ -41,7 +41,10 @@ describe('packaged app', () => {
   if (!existsSync(exe)) throw new Error('Build a fresh package before running the packaged smoke tests.')
   it('finds its bundled node, ignores node overrides and reaches the sign-in screen', async () => {
     freshPort()
-    proc = spawn(exe, ['--no-sandbox', `--remote-debugging-port=${port}`], { env: { ...electronTestEnv(process.env), LIBRARY_NODE_PATH: '/nonexistent/evil' }, stdio: 'ignore' })
+    proc = spawn(exe, ['--no-sandbox', `--remote-debugging-port=${port}`], {
+      env: { ...electronTestEnv(process.env), LIBRARY_NODE_PATH: '/nonexistent/evil', LIBRARY_ENABLE_PROGRAMMING_WORKSPACE: '1', LIBRARY_PREVIEW_SHELL: '1' },
+      stdio: 'ignore',
+    })
     await waitForCdp()
     const browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`)
     const page = browser.contexts()[0]!.pages()[0]!
@@ -49,6 +52,9 @@ describe('packaged app', () => {
     await page.getByText(/Local node ready/).waitFor()
     const hasBridge = await page.evaluate(() => typeof (window as unknown as { library?: unknown }).library)
     expect(hasBridge).toBe('object')
+    expect(await page.evaluate(() => window.library.invoke('node.info'))).toMatchObject({ programming_workspace: false })
+    expect(await page.evaluate(() => window.library.previewShell)).toBe(false)
+    await expect(page.evaluate(() => window.library.workspace('restore'))).rejects.toThrow(/blocked|disabled|unavailable/i)
     await browser.close()
   })
 

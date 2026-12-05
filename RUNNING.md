@@ -28,7 +28,23 @@ Sign in with any email. The status bar shows how many scopes have synced; click 
 
 Data stays on the machine in `.dev/node-data` (records encrypted with the scope key) and `.dev/keychain.json` (a development stand-in for the OS keychain).
 
-## 4. Test without spending provider usage
+## 4. Optional programming workspace
+
+Company Brain opens after sign-in by default. The existing project editor, terminal and interactive coding panel are available only in development. To use them, fully quit Library and start it with the exact setting below.
+
+On Linux or WSL, run `LIBRARY_ENABLE_PROGRAMMING_WORKSPACE=1 just app`.
+
+On Windows, run this in PowerShell from the repository root.
+
+    $env:LIBRARY_ENABLE_PROGRAMMING_WORKSPACE = '1'
+    powershell -ExecutionPolicy Bypass -File scripts\dev-app.ps1
+    Remove-Item Env:LIBRARY_ENABLE_PROGRAMMING_WORKSPACE
+
+Quit and restart without the setting to return to Brain. Save edits before quitting. A previous folder is remembered but stays closed when programming is off. `LIBRARY_DEV_WORKSPACE` alone cannot enable it. Preview windows, packaged apps and release nodes ignore the opt-in.
+
+The opt-in does not verify provider permissions. Coding permission checks are still pending. To exercise the editor without contacting providers, also set `LIBRARY_DISABLE_PROVIDERS=1`. Turning off programming alone leaves the normal Ask verification active.
+
+## 5. Test without spending provider usage
 
 Ordinary node and desktop tests use fixtures or disable CLI discovery. CI also sets `LIBRARY_DISABLE_PROVIDERS=1`. This hides Kiro and Grok from the node, including their installer folders, and skips the startup Ask probe. It grants no permissions. Normal app launches can still run a real verification at startup.
 

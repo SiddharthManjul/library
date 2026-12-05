@@ -6,11 +6,13 @@ Two links, both JSON-RPC 2.0. The desktop app talks to its local node over stdio
 
 Every method declares who may call it, whether it names a scope the caller must hold, the lowest plan that may call it, and whether it writes. Writes carry an idempotency key; a replay returns the first result. The gateway rejects before the handler runs, and row-level security checks again in the database. Plan tiers are placeholders until pricing is set.
 
+The local `node.info` reply includes a boolean `programming_workspace`. Only an explicit `true` enables the programming methods and notifications marked below. Treat missing values from older nodes as disabled. The setting lasts for one node process. A signed-in member is still required. Disabled methods return `unavailable` after the sign-in check.
+
 ## App to node
 
 | Method | Who can call | Scope | Lowest plan | Writes | Purpose |
 | --- | --- | --- | --- | --- | --- |
-| `node.info` | no sign-in | - | Starter | no | Node name, version, protocol version and platform |
+| `node.info` | no sign-in | - | Starter | no | Node name, version, protocol version, platform and programming workspace availability |
 | `session.state` | no sign-in | - | Starter | no | Whether a member is signed in on this device |
 | `session.dev_sign_in` | no sign-in | - | Starter | yes | Development sign-in by email against a server started with LIBRARY_DEV_SIGNIN=1 (params: email, name) |
 | `session.sign_out` | no sign-in | - | Starter | yes | Sign out on this device: the session and tokens are removed from the keychain |
@@ -19,24 +21,24 @@ Every method declares who may call it, whether it names a scope the caller must 
 | `local.context` | any member | - | Starter | no | Cited slices from the replica for a run started by this member |
 | `local.sync_status` | any member | - | Starter | no | Per-scope sequence, root check and lag |
 | `local.runs` | any member | - | Starter | no | Runs executing in this node, with steps and budgets |
-| `local.permissions.decide` | any member | - | Starter | yes | Allow once, allow by rule, or deny a coding agent's permission request |
+| `local.permissions.decide` | any member | - | Starter | yes | Allow once, allow by rule, or deny a coding agent's permission request (programming workspace only) |
 | `local.permissions.rules.list` | any member | - | Starter | no | Standing permission rules per project |
 | `local.permissions.rules.set` | any member | - | Starter | yes | Create or change a standing permission rule |
 | `local.permissions.rules.revoke` | any member | - | Starter | yes | Remove a standing permission rule |
-| `local.workspace.open` | any member | - | Starter | no | Open a folder as the project; called by the app's main process after the member picks it, never by the renderer |
-| `local.workspace.current` | any member | - | Starter | no | The open project's folder and name, or null |
-| `local.fs.list` | any member | - | Starter | no | One folder's entries inside the project (folders first; .git left out) |
-| `local.fs.read` | any member | - | Starter | no | A text file inside the project, up to 1 MiB |
-| `local.fs.write` | any member | - | Starter | no | Save a text file inside the project |
-| `local.terminal.open` | any member | - | Starter | no | Start the member's shell in the project folder; output arrives as terminal.output |
-| `local.terminal.input` | any member | - | Starter | no | Keystrokes or a paste for a terminal |
-| `local.terminal.resize` | any member | - | Starter | no | A terminal's new size in columns and rows |
-| `local.terminal.close` | any member | - | Starter | no | End a terminal's shell |
-| `local.agent.providers` | any member | - | Starter | no | The coding CLIs on this computer, their sign-in state and models |
-| `local.agent.start` | any member | - | Starter | no | Start a coding session (Kiro or Grok) in the project, with a model |
-| `local.agent.prompt` | any member | - | Starter | no | Send the member's message; the turn streams as agent.update |
-| `local.agent.cancel` | any member | - | Starter | no | Stop the current turn and withdraw its open questions |
-| `local.agent.close` | any member | - | Starter | no | End a coding session and its CLI |
+| `local.workspace.open` | any member | - | Starter | no | Open a folder as the project; called by the app's main process after the member picks it, never by the renderer (programming workspace only) |
+| `local.workspace.current` | any member | - | Starter | no | The open project's folder and name, or null (programming workspace only) |
+| `local.fs.list` | any member | - | Starter | no | One folder's entries inside the project (folders first; .git left out) (programming workspace only) |
+| `local.fs.read` | any member | - | Starter | no | A text file inside the project, up to 1 MiB (programming workspace only) |
+| `local.fs.write` | any member | - | Starter | no | Save a text file inside the project (programming workspace only) |
+| `local.terminal.open` | any member | - | Starter | no | Start the member's shell in the project folder; output arrives as terminal.output (programming workspace only) |
+| `local.terminal.input` | any member | - | Starter | no | Keystrokes or a paste for a terminal (programming workspace only) |
+| `local.terminal.resize` | any member | - | Starter | no | A terminal's new size in columns and rows (programming workspace only) |
+| `local.terminal.close` | any member | - | Starter | no | End a terminal's shell (programming workspace only) |
+| `local.agent.providers` | any member | - | Starter | no | The coding CLIs on this computer, their sign-in state and models (programming workspace only) |
+| `local.agent.start` | any member | - | Starter | no | Start a coding session (Kiro or Grok) in the project, with a model (programming workspace only) |
+| `local.agent.prompt` | any member | - | Starter | no | Send the member's message; the turn streams as agent.update (programming workspace only) |
+| `local.agent.cancel` | any member | - | Starter | no | Stop the current turn and withdraw its open questions (programming workspace only) |
+| `local.agent.close` | any member | - | Starter | no | End a coding session and its CLI (programming workspace only) |
 
 ## Node to gateway
 
@@ -116,10 +118,10 @@ Every method declares who may call it, whether it names a scope the caller must 
 | `tool.changed` | A tool definition changed and is blocked |
 | `connection.expired` | A plugin connection needs sign-in again |
 | `relay.offer` | A relay job this device may claim |
-| `permission.requested` | A coding agent asks for a permission (app link) |
-| `agent.update` | A coding session's text, tool calls, plan and turn end (app link) |
-| `terminal.output` | Output from a terminal, base64 (app link) |
-| `terminal.exited` | A terminal's shell ended (app link) |
+| `permission.requested` | A coding agent asks for a permission (app link) (programming workspace only) |
+| `agent.update` | A coding session's text, tool calls, plan and turn end (app link) (programming workspace only) |
+| `terminal.output` | Output from a terminal, base64 (app link) (programming workspace only) |
+| `terminal.exited` | A terminal's shell ended (app link) (programming workspace only) |
 
 ## Errors
 

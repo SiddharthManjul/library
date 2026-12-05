@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { App } from '../../src/renderer/App'
 import type { LibraryBridge } from '../../src/shared/bridge'
 
-function bridge(over: Partial<LibraryBridge> & { session?: unknown; fail?: boolean } = {}): LibraryBridge {
-  const { session = { state: 'signed_out' }, fail = false, ...rest } = over
+const info = { name: 'library-node', version: '0.0.1', protocol: 1, platform: 'linux-x86_64' }
+
+function bridge(over: Partial<LibraryBridge> & { session?: unknown; fail?: boolean; capability?: unknown } = {}): LibraryBridge {
+  const { session = { state: 'signed_out' }, fail = false, capability, ...rest } = over
   return {
     invoke: vi.fn(async (m: string) => {
       if (fail) throw new Error('down')
-      if (m === 'node.info') return { name: 'library-node', version: '0.0.1', protocol: 1, platform: 'linux-x86_64' }
+      if (m === 'node.info') return capability === undefined ? info : { ...info, programming_workspace: capability }
       if (m === 'session.state') return session
       throw new Error('unexpected ' + m)
     }),
@@ -58,6 +60,166 @@ describe('shell', () => {
     expect(screen.queryByRole('heading', { name: 'Sign in to Library' })).toBeNull()
   })
 
+  it.each([false, undefined, 'true', 1])('opens Brain without starting programming when the capability is %s', async (capability) => {
+    const b = bridge({ session: signedIn, capability, onNodeEvent: vi.fn(() => () => undefined) })
+    mount(b)
+    await screen.findByRole('searchbox', { name: 'Search or ask' })
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeTruthy()
+    expect(b.workspace).not.toHaveBeenCalled()
+    expect(b.onNodeEvent).not.toHaveBeenCalled()
+    expect(vi.mocked(b.invoke).mock.calls.every(([m]) => ['node.info', 'session.state', 'local.sync_status'].includes(m))).toBe(true)
+  })
+
+  it('keeps shared navigation and the panel available without exposing coding controls', async () => {
+    const b = bridge({ session: signedIn, capability: false })
+    mount(b)
+    await screen.findByRole('searchbox')
+    const nav = within(screen.getByRole('navigation', { name: 'Activity bar' }))
+    for (const name of ['Explorer', 'Search', 'Source control', 'Run and debug', 'Extensions', 'Testing']) {
+      expect(nav.queryByRole('button', { name })).toBeNull()
+    }
+    expect(screen.queryByText('Programming')).toBeNull()
+    fireEvent.keyDown(window, { code: 'Backquote', ctrlKey: true })
+    expect(screen.queryByRole('region', { name: 'Panel' })).toBeNull()
+    fireEvent.keyDown(window, { code: 'KeyJ', ctrlKey: true })
+    expect(screen.getByText('Nothing to show in this panel')).toBeTruthy()
+    expect(screen.queryByText('TERMINAL')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Agent' }))
+    expect(within(screen.getByRole('main')).getByText('No agent running')).toBeTruthy()
+    fireEvent.click(nav.getByRole('button', { name: 'Tasks' }))
+    expect(within(screen.getByRole('main')).getByText('This view is not built yet.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Open folder' })).toBeNull()
+    fireEvent.click(nav.getByRole('button', { name: 'Brain' }))
+    expect(screen.getByRole('searchbox')).toBeTruthy()
+    expect(b.workspace).not.toHaveBeenCalled()
+    expect(vi.mocked(b.invoke).mock.calls.every(([m]) => ['node.info', 'session.state', 'local.sync_status'].includes(m))).toBe(true)
+  })
+
+  it('keeps Search, Ask and sign-out working without a project', async () => {
+    const b = bridge({ invoke: vi.fn(async (method: string) => {
+      if (method === 'node.info') return { ...info, programming_workspace: false }
+      if (method === 'session.state') return signedIn
+      if (method === 'local.context') return { slices: [{ id: '1', kind: 'fact', text: 'Search result' }] }
+      if (method === 'local.ask') return { answer: 'Answer from the brain', citations: [] }
+      return {}
+    }) })
+    mount(b)
+    fireEvent.change(await screen.findByRole('searchbox'), { target: { value: 'query' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Search' }))
+    expect(await screen.findByText('Search result')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    expect(await screen.findByText('Answer from the brain')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(b.invoke).toHaveBeenCalledWith('session.sign_out')
+  })
+
+  it('never activates programming in preview or before sign-in, even when the node supports it', async () => {
+    for (const previewShell of [true, false]) {
+      const b = bridge({ previewShell, session: previewShell ? signedIn : { state: 'signed_out' }, capability: true })
+      const { unmount } = mount(b)
+      await screen.findByText(/Local node ready/)
+      expect(screen.queryByRole('button', { name: 'Explorer' })).toBeNull()
+      expect(b.workspace).not.toHaveBeenCalled()
+      unmount()
+    }
+  })
+
+  it('restores and picks folders only in the enabled shell and keeps company views separate', async () => {
+    const b = bridge({ session: signedIn, capability: true })
+    mount(b)
+    await screen.findByRole('button', { name: 'Explorer' })
+    expect(b.workspace).toHaveBeenCalledWith('restore')
+    fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Open folder' }))
+    expect(b.workspace).toHaveBeenCalledWith('pick')
+    fireEvent.keyDown(window, { code: 'Backquote', ctrlKey: true })
+    expect(screen.getByText('TERMINAL')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Graph' }))
+    expect(screen.queryByRole('button', { name: 'Open folder' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Brain' }))
+    expect(screen.getByRole('searchbox')).toBeTruthy()
+  })
+
+  it('ignores a delayed opt-in reply from a node that has restarted', async () => {
+    let status!: (s: string) => void
+    let resolveOld!: (v: unknown) => void
+    const old = new Promise((resolve) => { resolveOld = resolve })
+    const b = bridge({ session: signedIn, capability: false, onNodeStatus: (cb) => {
+      status = cb
+      return () => undefined
+    } })
+    vi.mocked(b.invoke).mockImplementationOnce(() => old)
+    mount(b)
+    await act(async () => {
+      status('restarting')
+      status('ready')
+    })
+    expect(screen.getByRole('searchbox')).toBeTruthy()
+    await act(async () => resolveOld({ ...info, programming_workspace: true }))
+    expect(screen.getByRole('searchbox')).toBeTruthy()
+    expect(b.workspace).not.toHaveBeenCalled()
+  })
+
+  it('recovers Brain when a replacement node answers late without a ready event', async () => {
+    let status!: (s: string) => void
+    const b = bridge({ session: signedIn, onNodeStatus: cb => {
+      status = cb
+      return () => undefined
+    } })
+    vi.useFakeTimers()
+    try {
+      mount(b)
+      act(() => status('restarting'))
+      vi.mocked(b.invoke).mockRejectedValueOnce(new Error('still starting'))
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+      expect(screen.queryByRole('searchbox')).toBeNull()
+      await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+      expect(screen.getByRole('searchbox')).toBeTruthy()
+      expect(b.workspace).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('drops coding subscriptions and a pending agent start when the node restarts without the workspace', async () => {
+    let status!: (s: string) => void
+    let enabled = true
+    let finishStart!: (v: unknown) => void
+    const pending = new Promise((resolve) => { finishStart = resolve })
+    const off = vi.fn()
+    const b = bridge({
+      onNodeStatus: (cb) => {
+        status = cb
+        return () => undefined
+      },
+      onNodeEvent: () => off,
+      workspace: async () => ({ root: '/fixture', name: 'fixture' }),
+      invoke: vi.fn(async (method: string) => {
+        if (method === 'node.info') return { ...info, programming_workspace: enabled }
+        if (method === 'session.state') return signedIn
+        if (method === 'local.fs.list') return { entries: [] }
+        if (method === 'local.sync_status') return { scopes: [] }
+        if (method === 'local.agent.providers') return { providers: [
+          { harness: 'kiro', name: 'Kiro', status: { installed: true, auth: 'signed_in', models: [] } },
+        ] }
+        if (method === 'local.agent.start') return pending
+        throw new Error('unexpected ' + method)
+      }),
+    })
+    mount(b)
+    await screen.findByLabelText('Coding CLI')
+    fireEvent.change(screen.getByLabelText('Message the agent'), { target: { value: 'fixture' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send' }))
+    expect(b.invoke).toHaveBeenCalledWith('local.agent.start', expect.anything())
+    act(() => status('restarting'))
+    expect(off).toHaveBeenCalled()
+    enabled = false
+    await act(async () => status('ready'))
+    await act(async () => finishStart({ id: 7 }))
+    expect(screen.getByRole('searchbox')).toBeTruthy()
+    expect(screen.queryByLabelText('Coding CLI')).toBeNull()
+    expect(b.invoke).not.toHaveBeenCalledWith('local.agent.prompt', expect.anything())
+  })
+
   it('every control has an accessible name', async () => {
     mount(bridge({ previewShell: true }))
     await screen.findByRole('navigation', { name: 'Activity bar' })
@@ -81,6 +243,8 @@ describe('shell', () => {
   it('switches the sidebar when an activity bar view is chosen', async () => {
     mount(bridge({ previewShell: true }))
     const nav = await screen.findByRole('navigation', { name: 'Activity bar' })
+    fireEvent.click(within(nav).getByRole('button', { name: 'Tasks' }))
+    expect(screen.getByRole('complementary', { name: 'Tasks sidebar' })).toBeTruthy()
     fireEvent.click(within(nav).getByRole('button', { name: 'Brain' }))
     expect(within(screen.getByRole('complementary', { name: 'Brain sidebar' })).getByRole('heading', { name: 'BRAIN' })).toBeTruthy()
     expect(within(nav).getByRole('button', { name: 'Brain' }).getAttribute('aria-current')).toBe('page')

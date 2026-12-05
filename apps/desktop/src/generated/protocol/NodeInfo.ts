@@ -3,4 +3,4 @@
 /**
  * Answer to `node.info`: who the app is talking to.
  */
-export type NodeInfo = { name: string, version: string, protocol: number, platform: string, };
+export type NodeInfo = { name: string, version: string, protocol: number, platform: string, programming_workspace: boolean, };
