@@ -159,3 +159,48 @@ Stage 1.1 was committed locally as `f552c2d`. Stage 1.2 is a separate working-tr
 - Strict Clippy passed for every target in the Windows CI selection and the full Linux workspace. Formatting, spec copies and contracts passed on both platforms. Regenerated types matched on Linux.
 - The full workspace passed again on native Windows (350 tests) and Linux (351 tests), including 12 database isolation tests on each platform. The separate Windows CI selection passed all 116 tests. Both OS keychain tests passed separately. The four live-provider tests stayed skipped.
 - These are local results. Hosted verification remains pending. Revocation handling and Stage 1.3 remain outside this change.
+
+## 2026-12-06 · R1 · Revocation regression tests
+
+The implementation under test is `63c6801`. R1 adds tests and records evidence only. The failing assertions describe the required behaviour. P4-05 still needs work despite its earlier completion note. No production fix or CI pass is recorded.
+
+### What the tests establish
+
+| Test file | Finding |
+| --- | --- |
+| `crates/server/tests/revocation.rs` | After a committed grant removal, the same WebSocket returned stale membership, a key the test device could decrypt, a snapshot and an update. Both data responses included a change committed after removal. Even after refreshing permissions and denying the key, the server delivered another live update. A retained scope still received updates but no revocation arrived within the test window. A revoked device could fetch updates on its existing socket. |
+| `crates/node/tests/revocation_runtime.rs` | Startup left a revoked partition behind. A malformed scope list deleted a valid partition. Denied records remained searchable after a key refusal and during another scope's sync. An old sync published records to a different member after sign-out. On Windows, after a file lock cleared, the partition remained on the next sync and after recreating the node. |
+| `crates/node/tests/link.rs` | A network outage correctly preserved offline access. After a definitive refresh refusal, sign-out blocked reads, but signing in as another member exposed the old Brain again. |
+| `crates/node/tests/rpc.rs` | A same-tenant account switch exposed previous search results. Delayed Ask returned after sign-out or replacement of the Brain without the source scope. |
+| `crates/node/tests/replica.rs` | Repeating offline cleanup of a closed partition safely preserved its neighbour. On Windows, cleanup without an open replica reported success even though a locked file remained. A second explicit call after releasing the lock removed it. |
+| `apps/desktop/tests/renderer/sync.test.tsx` | Previously displayed results and delayed answers remained visible after scope loss or an account switch. |
+
+### How the evidence was obtained
+
+- The server suite changes actual grants or device status in disposable PostgreSQL, uses signed sessions and a real local WebSocket, and controls the gateway clock. It calls the production delivery function with committed notices. It does not exercise an admin UI or the database notification listener. Snapshots use the filesystem store. Previously issued object-store links remain untested.
+- The runtime suite uses encrypted test replicas, the real sync loop and a scripted gateway. Restart cases recreate the node, connection and loop over the same disk and test keychain within an isolated process. RPC tests pause a synthetic model. Renderer tests use the real polling code with a scripted bridge. These are separate checks at each boundary.
+- Controls verify that ordinary polling removes only the lost scope, a later grant works, a revoked device cannot obtain a new key, repeat cleanup is safe and delayed answers still arrive when access is unchanged.
+- For a focused rerun, use a disposable PostgreSQL instance via `DATABASE_ADMIN_URL`, disable live providers and run the following commands from the repository root. Expect a failing exit until the access and cleanup defects are fixed.
+
+```sh
+export LIBRARY_DISABLE_PROVIDERS=1
+cargo nextest run --locked --workspace --no-fail-fast --no-tests=fail -E 'binary(revocation) | binary(revocation_runtime) | test(revocation::) | test(=revocation_on_refresh_invalidates_the_brain_but_a_network_outage_does_not)'
+cd apps/desktop
+pnpm exec vitest run tests/renderer/sync.test.tsx
+```
+
+### Results
+
+All 29 new cases are active. Counting each case once across platforms, 23 reproduced failures and six controls passed. The failed cases overlap in cause. They are synthetic reproductions, with no evidence about any real member's data.
+
+| Local suite | Existing tests passed | New tests passed | New tests failed |
+| --- | ---: | ---: | ---: |
+| Linux Rust workspace | 351 | 5 | 16 |
+| Native Windows Rust workspace | 350 | 5 | 19 |
+| Desktop unit tests in WSL | 82 | 1 | 4 |
+
+Both Rust reruns reproduced the same failure lists as their full runs. The extra Windows cases use real file locks. Five normally ignored Rust tests per platform stayed skipped (OS keychain and live providers). Desktop repeats reproduced the same four failures. No hosted run was triggered.
+
+Rust formatting passed on both platforms. Strict Clippy passed across the Linux workspace and on the five changed Rust test targets on native Windows. The specification copy checks, contract checks, desktop type checking and desktop lint passed in WSL.
+
+The next proposed step is R2, starting with fresh server authorization for requests and outgoing updates. It needs separate approval. Keep the local cleanup, session and desktop failures visible until their own fixes are verified.

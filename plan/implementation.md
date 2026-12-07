@@ -2,7 +2,7 @@
 
 Approved direction · 5 December 2026 · Active until the handoff below
 
-**Start here.** Stage 0 is complete. Stage 1.1 and Stage 1.2 were committed locally as `f552c2d` and `2031352`. See [progress](progress.md) for the separate Windows fixes and outstanding checks. Stop for founder approval before staging, committing, pushing, changing revocation or starting Stage 1.3.
+**Start here.** Stage 0 is complete. Stage 1.1, Stage 1.2 and Windows stabilization were committed locally as `f552c2d`, `2031352` and `63c6801`. R1 covers revocation tests only. See [progress](progress.md) for reproduced failures. Stop for founder approval before R2, Stage 1.3 or any Git write.
 
 ## How to use this file
 
@@ -12,11 +12,16 @@ This file coordinates the six approved decisions below. Keep the founder's local
 2. Read-only inspection is allowed. Before changing anything, give the founder the exact scope, files, risks and checks. Wait for explicit approval for that batch. The decisions below settle direction. They do not authorize unrelated changes or later stages. Stop if scope changes.
 3. Work on the first ready item. If it needs a guide task, identify that task, explain the dependency and include only the necessary prerequisite in the approval request. Use its existing task ID and acceptance tests. Independent checks can proceed while a decision is pending.
 4. After approved work, record evidence in [progress.md](progress.md), including files, tests, skips, remaining risks and the next action. Update the corresponding task and checkbox only when its criteria are met. Only CI sets `passes`. Keep local results, hosted results and founder decisions separate.
-5. No push, publication, merge or remote CI trigger is authorized. The two baselines and Stages 1.1 and 1.2 were committed locally with founder approval. Ask separately before any further Git write.
+5. No push, publication, merge or remote CI trigger is authorized. Ask separately before any further Git write.
 
 If the private guide is unavailable, use the linked task records for the work they cover. Ask the founder for any missing dependency or decision. Do not reconstruct the private guide in the repository.
 
 ## Work queue
+
+### R1 · Reproduce revocation failures (P4-05)
+
+- The new tests assert the required behaviour. Keep failing cases active until the corresponding fixes pass. The revocation exit gate remains open.
+- R2 would address server authorization for keys, snapshots, subscriptions and live delivery. It requires separate approval. Local access, cleanup and desktop fixes also remain pending.
 
 ### Stage 1.2 · Programming workspace isolation
 

@@ -325,6 +325,100 @@ async fn an_unreachable_gateway_keeps_the_session_so_the_node_can_try_again() {
 }
 
 #[tokio::test]
+async fn revocation_on_refresh_invalidates_the_brain_but_a_network_outage_does_not() {
+    use library_node::{
+        brain::{Brain, Slice},
+        rpc::Node,
+    };
+
+    let h = harness(Some(NOW + 300), true);
+    let link = Arc::new(h.link);
+    link.connect(NOW).await.unwrap();
+    let (tenant, previous) = link.identity().await.unwrap();
+    let node = Node::new(link.clone());
+    node.set_brain(Arc::new(Brain::from_slices(vec![Slice {
+        id: uuid::Uuid::new_v4(),
+        scope: library_core::ScopeId::new(),
+        kind: "fact",
+        text: "orchard".into(),
+        source: Value::Null,
+        score: 0.0,
+    }])))
+    .await;
+    let search = || {
+        node.handle(library_protocol::RpcRequest {
+            jsonrpc: "2.0".into(),
+            id: 1,
+            method: "local.context".into(),
+            params: json!({"query":"orchard"}),
+            idempotency_key: None,
+        })
+    };
+    // The same expired session first encounters a network outage, then a
+    // definitive refusal on reconnect. Only the former permits offline use.
+    h.to_link
+        .lock()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .send(None)
+        .unwrap();
+    tokio::time::timeout(SECOND, async {
+        while link.state().await != LinkState::Offline {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the scripted connection did not close");
+    h.script.lock().unwrap().refreshes.extend([
+        Err(LibraryError::new(ErrorCode::Unavailable, "offline")),
+        Err(LibraryError::new(ErrorCode::Unauthenticated, "revoked")),
+    ]);
+    assert_eq!(
+        link.connect(NOW + 301).await.unwrap_err().code,
+        ErrorCode::Unavailable
+    );
+    assert_eq!(link.state().await, LinkState::Offline);
+    assert_eq!(
+        search().await.result.unwrap()["slices"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        link.connect(NOW + 302).await.unwrap_err().code,
+        ErrorCode::Unauthenticated
+    );
+    assert_eq!(link.state().await, LinkState::SignedOut);
+    assert!(search().await.result.is_none());
+
+    let mut next = session("next", "next-refresh", library_node::link::now_secs() + 900);
+    next.tenant_id = tenant;
+    let next_user = next.user_id;
+    assert_ne!(next_user, previous);
+    link.sign_in(next).await.unwrap();
+    assert_eq!(link.identity().await, Some((tenant, next_user)));
+    let reply = search().await;
+    let denied = reply
+        .error
+        .as_ref()
+        .and_then(|e| e.data.as_ref())
+        .map(|e| e.code);
+    assert!(
+        (reply.result.is_none()
+            && matches!(
+                denied,
+                Some(ErrorCode::Unavailable | ErrorCode::PermissionDenied | ErrorCode::ScopeDenied)
+            ))
+            || reply
+                .result
+                .is_some_and(|v| v["slices"].as_array().unwrap().is_empty()),
+        "the previous Brain became readable again after a refused refresh and new sign-in"
+    );
+}
+
+#[tokio::test]
 async fn offline_connects_leave_the_session_and_calls_fail_fast_with_a_clear_error() {
     let h = harness(Some(NOW + 900), true);
     h.script

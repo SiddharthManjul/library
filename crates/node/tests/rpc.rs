@@ -66,6 +66,7 @@ impl Transport for Gateway {
 
 struct Rig {
     node: Arc<Node<Gateway>>,
+    link: Arc<Link<Gateway>>,
     calls: Arc<Mutex<Vec<Value>>>,
 }
 
@@ -99,6 +100,7 @@ async fn rig_with_workspace(signed_in: bool, setting: Option<&str>) -> Rig {
         link.connect(now_secs()).await.unwrap();
     }
     Rig {
+        link: link.clone(),
         node: Arc::new(match setting {
             None => Node::new(link),
             Some(_) => Node::with_programming_workspace(link, setting),
@@ -580,4 +582,157 @@ async fn local_methods_answer_from_the_brain_with_citations_and_say_when_it_is_n
         Some(ErrorCode::Unavailable),
         "no verified model set up"
     );
+}
+
+mod revocation {
+    use super::*;
+    use library_core::{
+        BoxFuture, ModelFailure, ModelRequest, QuarantineModel, RequestCtx, ScopeId,
+    };
+    use library_node::brain::{Brain, Slice};
+    use tokio::sync::Notify;
+
+    fn withheld(reply: &RpcResponse) -> bool {
+        reply.result.is_none()
+            && matches!(
+                error_code(reply),
+                Some(
+                    ErrorCode::Unauthenticated
+                        | ErrorCode::PermissionDenied
+                        | ErrorCode::ScopeDenied
+                        | ErrorCode::Unavailable
+                )
+            )
+    }
+
+    async fn searchable() -> Rig {
+        let r = rig(true).await;
+        r.node
+            .set_brain(Arc::new(Brain::from_slices(vec![Slice {
+                id: uuid::Uuid::new_v4(),
+                scope: ScopeId::new(),
+                kind: "fact",
+                text: "orchard fixture".into(),
+                source: Value::Null,
+                score: 0.0,
+            }])))
+            .await;
+        let before = call(&r, "local.context", json!({"query":"orchard"})).await;
+        assert_eq!(
+            before.result.unwrap()["slices"].as_array().unwrap().len(),
+            1
+        );
+        r
+    }
+
+    #[tokio::test]
+    async fn another_member_in_the_same_tenant_cannot_search_the_previous_brain() {
+        let r = searchable().await;
+        let (tenant_id, previous) = r.link.identity().await.unwrap();
+        let next = UserId::new();
+        assert_ne!(previous, next);
+        r.link
+            .sign_in(StoredSession {
+                tenant_id,
+                user_id: next,
+                access: "b".into(),
+                refresh: "s".into(),
+                access_expires_at: now_secs() + 900,
+            })
+            .await
+            .unwrap();
+        assert_eq!(r.link.identity().await, Some((tenant_id, next)));
+        let after = call(&r, "local.context", json!({"query":"orchard"})).await;
+        assert!(
+            withheld(&after)
+                || after
+                    .result
+                    .is_some_and(|v| v["slices"].as_array().unwrap().is_empty()),
+            "the new member received a previous member's search result"
+        );
+    }
+
+    // Hold the model after it receives a real context block. No sleep, network or live CLI.
+    #[derive(Default)]
+    struct PausedModel {
+        started: Notify,
+        finish: Notify,
+    }
+
+    impl QuarantineModel for PausedModel {
+        fn complete<'a>(
+            &'a self,
+            _: &'a RequestCtx,
+            request: ModelRequest,
+        ) -> BoxFuture<'a, Result<String, ModelFailure>> {
+            Box::pin(async move {
+                assert!(request.user.contains("orchard fixture"));
+                self.started.notify_one();
+                self.finish.notified().await;
+                Ok(json!({"answer":"fixture answer","citations":[0]}).to_string())
+            })
+        }
+    }
+
+    enum Change {
+        None,
+        RemoveSource,
+        SignOut,
+    }
+
+    async fn delayed_answer(change: Change) -> RpcResponse {
+        let r = searchable().await;
+        let model = Arc::new(PausedModel::default());
+        r.node.set_ask_model(model.clone()).await;
+        let ask = call(&r, "local.ask", json!({"question":"orchard"}));
+        tokio::pin!(ask);
+        tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::select! {
+                _ = model.started.notified() => {}
+                _ = &mut ask => panic!("Ask finished before the model was released"),
+            }
+            match change {
+                Change::None => {}
+                // Exercise the RPC boundary after sync has published a Brain without the scope.
+                Change::RemoveSource => {
+                    r.node.set_brain(Arc::new(Brain::default())).await;
+                    let now = call(&r, "local.context", json!({"query":"orchard"})).await;
+                    assert!(now.result.unwrap()["slices"].as_array().unwrap().is_empty());
+                }
+                Change::SignOut => {
+                    call(&r, "session.sign_out", json!({}))
+                        .await
+                        .result
+                        .unwrap();
+                    assert!(r.link.identity().await.is_none());
+                }
+            }
+            model.finish.notify_one();
+            ask.await
+        })
+        .await
+        .expect("the controlled Ask request did not finish")
+    }
+
+    #[tokio::test]
+    async fn authorized_delayed_answer_still_arrives_with_its_citation() {
+        let result = delayed_answer(Change::None).await.result.unwrap();
+        assert_eq!(result["answer"], "fixture answer");
+        assert_eq!(result["citations"].as_array().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn removing_the_source_scope_invalidates_an_in_flight_answer() {
+        let reply = delayed_answer(Change::RemoveSource).await;
+        assert!(
+            withheld(&reply),
+            "Ask returned an answer after its source disappeared from the current Brain"
+        );
+    }
+
+    #[tokio::test]
+    async fn signing_out_invalidates_an_in_flight_answer() {
+        let reply = delayed_answer(Change::SignOut).await;
+        assert!(withheld(&reply), "Ask returned an answer after sign-out");
+    }
 }

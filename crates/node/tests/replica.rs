@@ -255,6 +255,76 @@ fn bm25_ranks_the_matching_documents_first() {
     assert_eq!(ix.search("nothing here", 10), vec![]);
 }
 
+mod revocation {
+    use super::*;
+    use library_core::{BoxFuture, LibraryError};
+    use library_node::{device::DeviceKeys, relay_worker::RelayApi, sync::ScopeSync};
+    use std::sync::Arc;
+
+    struct Offline;
+
+    impl RelayApi for Offline {
+        fn call<'a>(&'a self, _: &'a str, _: Value) -> BoxFuture<'a, Result<Value, LibraryError>> {
+            panic!("deleting a known revoked partition must not require the gateway")
+        }
+    }
+
+    // After a restart there is no open Replica handle, even when its files remain.
+    fn unopened(p: &Partition) -> ScopeSync {
+        ScopeSync::new(
+            Arc::new(Offline),
+            Arc::new(DeviceKeys::from_seeds([1; 32], [2; 32])),
+            p.base.clone(),
+            p.tenant,
+            p.scope,
+            diskcrypt::DiskEncryption::On,
+        )
+    }
+
+    #[tokio::test]
+    async fn repeated_offline_cleanup_removes_only_the_revoked_partition() {
+        let (p, replica, _, _, _) = setup().await;
+        let dir = replica.dir().to_owned();
+        replica.close().await.unwrap();
+        let sibling = dir.parent().unwrap().join(ScopeId::new().0.to_string());
+        std::fs::create_dir(&sibling).unwrap();
+        std::fs::write(sibling.join("keep"), b"fixture").unwrap();
+        unopened(&p).revoke().await.unwrap();
+        assert!(!dir.try_exists().unwrap());
+        unopened(&p).revoke().await.unwrap();
+        assert!(sibling.join("keep").is_file());
+        p.cleanup();
+    }
+
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn a_locked_partition_must_not_be_reported_as_deleted() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let (p, replica, _, _, _) = setup().await;
+        let dir = replica.dir().to_owned();
+        replica.close().await.unwrap();
+        // Deny Windows delete sharing for one file, as another process can do.
+        let held = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .share_mode(0)
+            .open(dir.join("held"))
+            .unwrap();
+        let result = unopened(&p).revoke().await;
+        let remains = dir.try_exists().unwrap();
+        drop(held);
+        unopened(&p).revoke().await.unwrap();
+        assert!(!dir.try_exists().unwrap());
+        p.cleanup();
+        assert!(remains, "the fixture did not prevent deletion");
+        assert!(
+            result.is_err(),
+            "revocation reported success while locked files remained"
+        );
+    }
+}
+
 #[test]
 fn disk_encryption_values_are_read_strictly() {
     use diskcrypt::{DiskEncryption, windows_value};
