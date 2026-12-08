@@ -3,13 +3,13 @@
 use crate::{Sequencer, StoredDelta, store::db};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use library_core::{
-    BoxFuture, Call, DeviceId, ErrorCode, LibraryError, ObjectStore, PushSink, RequestCtx,
-    RpcHandler, ScopeId, SecretReader, SecretWriter,
+    BoxFuture, Call, DeviceId, ErrorCode, LibraryError, ObjectStore, PermissionResolver, PushSink,
+    RequestCtx, RpcHandler, ScopeId, SecretReader, SecretWriter, TenantId, UserId,
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, Row};
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::{Arc, Mutex},
 };
 use uuid::Uuid;
@@ -25,11 +25,19 @@ pub fn delta_json(d: &StoredDelta) -> Value {
     json!({"scope_id": d.delta.scope_id.0, "seq": d.delta.seq, "ops": d.delta.ops, "state_root": hex::encode(d.state_root)})
 }
 
-/// Who wants live deltas: device -> (context at subscribe time, scopes).
-type Subs = HashMap<DeviceId, (RequestCtx, Vec<ScopeId>)>;
+/// A subscription records interest. Its effective permissions are resolved again before delivery.
+struct Subscription {
+    tenant: TenantId,
+    user: UserId,
+    scopes: HashSet<ScopeId>,
+}
+
+// A replaced connection can still be finishing a request when its successor subscribes.
+type Subs = HashMap<(DeviceId, u64), Subscription>;
 
 pub struct SyncHandler {
     app: PgPool,
+    permissions: Arc<dyn PermissionResolver>,
     store: Arc<dyn ObjectStore>,
     reader: Arc<dyn SecretReader>,
     writer: Arc<dyn SecretWriter>,
@@ -40,6 +48,7 @@ pub struct SyncHandler {
 impl SyncHandler {
     pub fn new(
         app: PgPool,
+        permissions: Arc<dyn PermissionResolver>,
         store: Arc<dyn ObjectStore>,
         reader: Arc<dyn SecretReader>,
         writer: Arc<dyn SecretWriter>,
@@ -47,6 +56,7 @@ impl SyncHandler {
     ) -> Self {
         Self {
             app,
+            permissions,
             store,
             reader,
             writer,
@@ -81,17 +91,6 @@ impl SyncHandler {
             .filter(|n| *n >= 0)
             .ok_or_else(|| invalid("applied_seq"))?;
         let root = p["state_root"].as_str().unwrap_or_default();
-        if let Some(device) = ctx.device_id {
-            let mut g = self
-                .subs
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let e = g.entry(device).or_insert_with(|| (ctx.clone(), vec![]));
-            e.0 = ctx.clone();
-            if !e.1.contains(&scope) {
-                e.1.push(scope);
-            }
-        }
         if applied > 0 {
             let at = Sequencer::deltas_after(&self.app, ctx, scope, applied - 1, 1).await?;
             match at.first() {
@@ -199,29 +198,48 @@ impl SyncHandler {
     /// Pushes a committed delta to every device subscribed to its scope, reading it under each device's
     /// own context, so a device whose member lost the scope gets nothing.
     pub async fn fan_out(&self, notice: crate::Notice) -> usize {
-        let targets: Vec<(DeviceId, RequestCtx)> = {
+        let targets: Vec<_> = {
             let g = self
                 .subs
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             g.iter()
-                .filter(|(_, (c, s))| {
-                    c.tenant_id == notice.tenant_id && s.contains(&notice.scope_id)
+                .filter(|(_, s)| {
+                    s.tenant == notice.tenant_id && s.scopes.contains(&notice.scope_id)
                 })
-                .map(|(d, (c, _))| (*d, c.clone()))
+                .map(|(connection, s)| (*connection, s.user))
                 .collect()
         };
         let mut sent = 0;
-        for (device, ctx) in targets {
+        for ((device, generation), user) in targets {
+            let Ok(ctx) = self
+                .permissions
+                .resolve(user, notice.tenant_id, device)
+                .await
+            else {
+                continue;
+            };
+            if !ctx.can_read(notice.scope_id) {
+                continue;
+            }
             let Ok(d) =
                 Sequencer::deltas_after(&self.app, &ctx, notice.scope_id, notice.seq - 1, 1).await
             else {
                 continue;
             };
-            if let Some(d) = d.first().filter(|d| d.delta.seq == notice.seq)
-                && self.push.push(device, "sync.delta", delta_json(d))
-            {
-                sent += 1;
+            if let Some(d) = d.first().filter(|d| d.delta.seq == notice.seq) {
+                let payload = delta_json(d);
+                let subs = self
+                    .subs
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if subs
+                    .get(&(device, generation))
+                    .is_some_and(|s| s.scopes.contains(&notice.scope_id))
+                    && self.push.push_to(device, generation, "sync.delta", payload)
+                {
+                    sent += 1;
+                }
             }
         }
         sent
@@ -230,37 +248,83 @@ impl SyncHandler {
     /// A member lost a scope: their devices stop receiving its deltas at once and are told to delete it.
     /// Called by whatever changes membership; new calls are refused anyway because their contexts no longer
     /// hold the scope.
-    pub fn revoke_scope(&self, user: library_core::UserId, scope: ScopeId) -> usize {
+    pub fn revoke_scope(&self, user: UserId, scope: ScopeId) -> usize {
         let mut told = 0;
         let mut g = self
             .subs
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for (device, (ctx, scopes)) in g.iter_mut() {
-            if ctx.user_id() == Some(user) && scopes.contains(&scope) {
-                scopes.retain(|s| *s != scope);
-                ctx.scopes.retain(|s| *s != scope);
-                if self
-                    .push
-                    .push(*device, "scope.revoked", json!({"scope_id": scope.0}))
-                {
-                    told += 1;
-                }
+        for (&(device, generation), sub) in g.iter_mut() {
+            if sub.user == user
+                && sub.scopes.remove(&scope)
+                && self.push.push_to(
+                    device,
+                    generation,
+                    "scope.revoked",
+                    json!({"scope_id": scope.0}),
+                )
+            {
+                told += 1;
             }
         }
         told
     }
-
-    /// Stops live deltas for a device that disconnected.
-    pub fn forget(&self, device: DeviceId) {
-        self.subs
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&device);
-    }
 }
 
 impl RpcHandler for SyncHandler {
+    fn subscribed(&self, ctx: &RequestCtx, generation: u64, scope: ScopeId) {
+        let (Some(device), Some(user)) = (ctx.device_id, ctx.user_id()) else {
+            return;
+        };
+        if ctx.can_read(scope) {
+            let mut subs = self
+                .subs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let sub = subs
+                .entry((device, generation))
+                .or_insert_with(|| Subscription {
+                    tenant: ctx.tenant_id,
+                    user,
+                    scopes: HashSet::new(),
+                });
+            if sub.user == user && sub.tenant == ctx.tenant_id {
+                sub.scopes.insert(scope);
+            }
+        }
+    }
+
+    fn reconciled(&self, ctx: &RequestCtx, generation: u64) {
+        if let Some(device) = ctx.device_id
+            && let Some(sub) = self
+                .subs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get_mut(&(device, generation))
+        {
+            sub.scopes.retain(|scope| ctx.can_read(*scope));
+        }
+    }
+
+    fn unsubscribed(&self, ctx: &RequestCtx, generation: u64, scope: ScopeId) {
+        if let Some(device) = ctx.device_id
+            && let Some(sub) = self
+                .subs
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .get_mut(&(device, generation))
+        {
+            sub.scopes.remove(&scope);
+        }
+    }
+
+    fn disconnected(&self, device: DeviceId, generation: u64) {
+        self.subs
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&(device, generation));
+    }
+
     fn call<'a>(
         &'a self,
         ctx: &'a RequestCtx,

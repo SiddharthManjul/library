@@ -16,6 +16,28 @@ use library_core::{
 use sqlx::{PgPool, Row};
 use uuid::Uuid;
 
+/// Resolves device permissions using the authorization database role.
+pub struct PgPermissions {
+    auth: PgPool,
+}
+
+impl PgPermissions {
+    pub fn new(auth: PgPool) -> Self {
+        Self { auth }
+    }
+}
+
+impl library_core::PermissionResolver for PgPermissions {
+    fn resolve(
+        &self,
+        user: UserId,
+        tenant: TenantId,
+        device: DeviceId,
+    ) -> library_core::BoxFuture<'_, library_core::Result<RequestCtx>> {
+        Box::pin(build_ctx(&self.auth, user, tenant, device))
+    }
+}
+
 fn denied() -> LibraryError {
     LibraryError::new(ErrorCode::Unauthenticated, "Sign in again to continue.")
 }
@@ -52,76 +74,54 @@ pub async fn build_ctx(
     tenant: TenantId,
     device: DeviceId,
 ) -> Result<RequestCtx, LibraryError> {
-    let ok: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM devices WHERE id = $1 AND tenant_id = $2 AND user_id = $3 AND revoked_at IS NULL)")
-        .bind(device.0)
-        .bind(tenant.0)
-        .bind(user.0)
-        .fetch_one(auth)
-        .await
-        .map_err(internal)?;
-    if !ok {
-        return Err(denied());
-    }
-    let role: Option<String> =
-        sqlx::query_scalar("SELECT role FROM memberships WHERE tenant_id = $1 AND user_id = $2")
-            .bind(tenant.0)
-            .bind(user.0)
-            .fetch_optional(auth)
-            .await
-            .map_err(internal)?;
-    let membership_role = role.as_deref().and_then(parse_role).ok_or_else(denied)?;
-
-    // A scope lead is a department lead even when their membership role is plain member.
-    let leads: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM scope_members WHERE tenant_id = $1 AND user_id = $2 AND scope_role = 'lead')")
-        .bind(tenant.0)
-        .bind(user.0)
-        .fetch_one(auth)
-        .await
-        .map_err(internal)?;
+    // One statement sees one committed snapshot, including when a device or grant changes
+    // while a request is running. This path also runs before live updates reach the socket.
+    let row = sqlx::query(
+        "WITH own AS (
+            SELECT s.id, s.sealed, s.fold_id, m.scope_role FROM scopes s
+            JOIN scope_members m ON m.scope_id = s.id AND m.tenant_id = s.tenant_id
+            WHERE s.tenant_id = $1 AND m.user_id = $2
+         ), folds AS (SELECT fold_id FROM own WHERE fold_id IS NOT NULL AND NOT sealed)
+         SELECT m.role, p.plan, EXISTS (SELECT 1 FROM own WHERE scope_role = 'lead') AS leads,
+                ARRAY(
+                    SELECT id FROM own
+                    UNION
+                    SELECT s.id FROM scopes s WHERE s.tenant_id = $1 AND NOT s.sealed AND
+                        (m.role IN ('product_leader', 'c_suite')
+                         OR s.fold_id IN (SELECT fold_id FROM folds)
+                         OR s.id IN (SELECT fold_id FROM folds))
+                    ORDER BY id
+                ) AS scope_ids
+         FROM memberships m
+         JOIN devices d ON d.tenant_id = m.tenant_id AND d.user_id = m.user_id
+         LEFT JOIN plans p ON p.tenant_id = m.tenant_id
+         WHERE m.tenant_id = $1 AND m.user_id = $2 AND d.id = $3 AND d.revoked_at IS NULL",
+    )
+    .bind(tenant.0)
+    .bind(user.0)
+    .bind(device.0)
+    .fetch_optional(auth)
+    .await
+    .map_err(internal)?
+    .ok_or_else(denied)?;
+    let membership_role = parse_role(row.get("role")).ok_or_else(denied)?;
     let mut roles = vec![membership_role];
-    if leads && !roles.contains(&Role::DepartmentLead) {
+    if row.get::<bool, _>("leads") && !roles.contains(&Role::DepartmentLead) {
         roles.push(Role::DepartmentLead);
     }
-
-    let sees_all_unsealed = matches!(membership_role, Role::ProductLeader | Role::CSuite);
-    let rows = sqlx::query(
-        "WITH own AS (
-           SELECT s.id, s.sealed, s.fold_id FROM scopes s
-           JOIN scope_members m ON m.scope_id = s.id AND m.user_id = $1
-           WHERE s.tenant_id = $2 AND m.tenant_id = $2),
-         folds AS (SELECT DISTINCT fold_id FROM own WHERE fold_id IS NOT NULL AND NOT sealed)
-         SELECT id FROM own
-         UNION
-         SELECT s.id FROM scopes s
-           WHERE s.tenant_id = $2 AND NOT s.sealed
-             AND (s.fold_id IN (SELECT fold_id FROM folds) OR s.id IN (SELECT fold_id FROM folds))
-         UNION
-         SELECT s.id FROM scopes s WHERE s.tenant_id = $2 AND NOT s.sealed AND $3",
-    )
-    .bind(user.0)
-    .bind(tenant.0)
-    .bind(sees_all_unsealed)
-    .fetch_all(auth)
-    .await
-    .map_err(internal)?;
-    let mut scopes: Vec<ScopeId> = rows
-        .iter()
-        .map(|r| ScopeId(r.get::<Uuid, _>("id")))
+    let scopes = row
+        .get::<Vec<Uuid>, _>("scope_ids")
+        .into_iter()
+        .map(ScopeId)
         .collect();
-    scopes.sort();
-
-    let plan: Option<String> = sqlx::query_scalar("SELECT plan FROM plans WHERE tenant_id = $1")
-        .bind(tenant.0)
-        .fetch_optional(auth)
-        .await
-        .map_err(internal)?;
+    let plan: Option<&str> = row.get("plan");
 
     Ok(RequestCtx {
         tenant_id: tenant,
         principal: Principal::User { user_id: user },
         roles,
         scopes,
-        plan: plan.as_deref().map(parse_plan).unwrap_or(Plan::Starter),
+        plan: plan.map(parse_plan).unwrap_or(Plan::Starter),
         taint: Taint::Clean,
         trace_id: TraceId::new(),
         device_id: Some(device),

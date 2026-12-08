@@ -6,6 +6,16 @@ use crate::{RequestCtx, Result};
 
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 
+/// Resolves current permissions for an authenticated device, member and tenant.
+pub trait PermissionResolver: Send + Sync {
+    fn resolve(
+        &self,
+        user: crate::UserId,
+        tenant: crate::TenantId,
+        device: crate::DeviceId,
+    ) -> BoxFuture<'_, Result<RequestCtx>>;
+}
+
 /// What a handler receives for one call that passed the gateway's checks.
 #[derive(Debug, Clone)]
 pub struct Call {
@@ -23,6 +33,18 @@ pub trait RpcHandler: Send + Sync {
         ctx: &'a RequestCtx,
         call: Call,
     ) -> BoxFuture<'a, Result<serde_json::Value>>;
+
+    /// Route notices during catch-up. The socket releases them only after final authorization.
+    fn subscribed(&self, _ctx: &RequestCtx, _generation: u64, _scope: crate::ScopeId) {}
+
+    /// Cancel a newly requested subscription when catch-up or authorization fails.
+    fn unsubscribed(&self, _ctx: &RequestCtx, _generation: u64, _scope: crate::ScopeId) {}
+
+    /// Drop interests that the current device no longer has permission to read.
+    fn reconciled(&self, _ctx: &RequestCtx, _generation: u64) {}
+
+    /// Release only interests belonging to the connection that ended.
+    fn disconnected(&self, _device: crate::DeviceId, _generation: u64) {}
 }
 
 /// One thing worth remembering forever. The details are hashed, never stored, so the audit log holds
@@ -149,4 +171,15 @@ pub trait ObjectStore: Send + Sync {
 /// Sends a push to one connected device. Implemented by the gateway's hub.
 pub trait PushSink: Send + Sync {
     fn push(&self, device: crate::DeviceId, name: &str, payload: serde_json::Value) -> bool;
+
+    /// Deliver only to this registration. Sinks without connection tracking decline delivery.
+    fn push_to(
+        &self,
+        _device: crate::DeviceId,
+        _generation: u64,
+        _name: &str,
+        _payload: serde_json::Value,
+    ) -> bool {
+        false
+    }
 }

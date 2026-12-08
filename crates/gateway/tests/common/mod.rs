@@ -23,6 +23,8 @@ use uuid::Uuid;
 pub struct Recorder {
     pub calls: Mutex<Vec<(String, Value)>>,
     pub count: AtomicUsize,
+    pub entered: tokio::sync::Notify,
+    pub resume: tokio::sync::Notify,
 }
 
 impl Recorder {
@@ -43,6 +45,10 @@ impl RpcHandler for Recorder {
                 .lock()
                 .unwrap()
                 .push((call.method.clone(), call.params.clone()));
+            if call.params.get("pause").and_then(Value::as_bool) == Some(true) {
+                self.entered.notify_one();
+                self.resume.notified().await;
+            }
             match call.params.get("fail").and_then(Value::as_str) {
                 Some("retryable") => Err(LibraryError::new(ErrorCode::Unavailable, "try again")),
                 Some("permanent") => Err(LibraryError::new(ErrorCode::NotFound, "no such thing")),

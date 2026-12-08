@@ -1,11 +1,12 @@
-use std::sync::Arc;
+use std::{collections::HashSet, sync::Arc};
 
-use library_authz::{SessionService, TokenVerifier, build_ctx};
+use library_authz::{PgPermissions, SessionService, TokenVerifier};
 use library_core::{
-    AuditRecord, AuditSink, Call, ErrorCode, LibraryError, RequestCtx, RpcHandler, ScopeId,
+    AuditRecord, AuditSink, Call, ErrorCode, LibraryError, PermissionResolver, RequestCtx,
+    RpcHandler, ScopeId,
 };
 use library_protocol::{
-    Access, Link, RpcRequest, RpcResponse, TokenPairWire, WhoAmI, authorize, find,
+    Access, Link, MethodDecl, RpcRequest, RpcResponse, TokenPairWire, WhoAmI, authorize, find,
 };
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -45,11 +46,15 @@ pub struct Session {
     pub ctx: RequestCtx,
     access_exp: i64,
     ctx_built_at: OffsetDateTime,
+    pub(crate) generation: Option<u64>,
+    /// Confirmed removals written by this socket, independently of its bounded push queue.
+    pub(crate) revoked_scopes: Vec<ScopeId>,
+    subscriptions: HashSet<ScopeId>,
 }
 
 pub struct Gateway {
     pub(crate) cfg: GatewayConfig,
-    auth: PgPool,
+    permissions: PgPermissions,
     app: PgPool,
     sessions: Arc<SessionService>,
     verifier: TokenVerifier,
@@ -95,7 +100,7 @@ impl Gateway {
         Self {
             limiter: RateLimiter::new(cfg.limits),
             cfg,
-            auth,
+            permissions: PgPermissions::new(auth),
             app,
             sessions,
             verifier,
@@ -115,11 +120,17 @@ impl Gateway {
     pub async fn open(&self, bearer: &str) -> Result<Session, LibraryError> {
         let now = self.clock.now();
         let claims = self.verifier.verify(bearer, now)?;
-        let ctx = build_ctx(&self.auth, claims.sub, claims.tid, claims.did).await?;
+        let ctx = self
+            .permissions
+            .resolve(claims.sub, claims.tid, claims.did)
+            .await?;
         Ok(Session {
             ctx,
             access_exp: claims.exp,
             ctx_built_at: now,
+            generation: None,
+            revoked_scopes: Vec::new(),
+            subscriptions: HashSet::new(),
         })
     }
 
@@ -192,23 +203,21 @@ impl Gateway {
         let now = self.clock.now();
         let is_refresh = decl.name == "session.refresh";
 
-        // Check 1 again, per message: an expired access token means refresh first.
-        if !is_refresh && now.unix_timestamp() >= s.access_exp {
-            return Err(LibraryError::new(
-                ErrorCode::TokenExpired,
-                "Your session expired. Refreshing it now.",
-            )
-            .into());
-        }
-        // Roles, scopes and device revocation take effect within the context's lifetime.
-        if (now - s.ctx_built_at).whole_milliseconds() > i128::from(self.cfg.ctx_ttl_ms) {
-            self.rebuild(s, now).await?;
-        }
+        let sync_read = matches!(decl.name, "sync.subscribe" | "sync.snapshot" | "sync.key");
+        self.check_live(s, is_refresh)?;
         let user = s.ctx.user_id().ok_or_else(unauthenticated)?;
 
         // Check 2: rate limit. A refused call costs nothing.
         self.limiter
             .check(&*self.clock, s.ctx.tenant_id, user, decl.name)?;
+
+        if sync_read
+            || decl.name == "session.whoami"
+            || (now - s.ctx_built_at).whole_milliseconds() > i128::from(self.cfg.ctx_ttl_ms)
+        {
+            self.rebuild(s, now).await?;
+            self.check_live(s, is_refresh)?;
+        }
 
         // Check 3: role, scope and plan, as the method declares them.
         let scope = match req.params.get("scope_id") {
@@ -286,17 +295,18 @@ impl Gateway {
         }
 
         // Check 5: the handler.
-        let outcome = self
-            .handler
-            .call(
-                &s.ctx,
-                Call {
-                    method: decl.name.to_string(),
-                    params: req.params,
-                    write: decl.write,
-                },
-            )
-            .await;
+        let call = Call {
+            method: decl.name.to_string(),
+            params: req.params,
+            write: decl.write,
+        };
+        if sync_read {
+            let scope = scope.ok_or_else(|| {
+                LibraryError::new(ErrorCode::InvalidParams, "A scope is required.")
+            })?;
+            return Ok(self.sync_read(s, decl, scope, call).await?);
+        }
+        let outcome = self.handler.call(&s.ctx, call).await;
         if let Some(k) = key {
             match &outcome {
                 Ok(v) => {
@@ -314,20 +324,116 @@ impl Gateway {
         outcome.map_err(Fail::from)
     }
 
+    async fn sync_read(
+        &self,
+        s: &mut Session,
+        decl: &MethodDecl,
+        scope: ScopeId,
+        call: Call,
+    ) -> Result<Value, LibraryError> {
+        // Route notices before the catch-up read so a concurrent commit cannot fall between
+        // reading the head and registering the subscriber. This socket drains its queue only
+        // after this call finishes and only for a successfully authorized subscription.
+        let provisional = s
+            .generation
+            .filter(|_| decl.name == "sync.subscribe" && !s.subscriptions.contains(&scope));
+        if let Some(generation) = provisional {
+            self.handler.subscribed(&s.ctx, generation, scope);
+        }
+        let result = async {
+            let result = self.handler.call(&s.ctx, call).await?;
+            // Vault and object-store calls may finish after the grant changes.
+            self.rebuild(s, self.clock.now()).await?;
+            self.check_live(s, false)?;
+            authorize(decl, &s.ctx, Some(scope))?;
+            Ok(result)
+        }
+        .await;
+        if let Some(generation) = provisional {
+            if result.is_ok() {
+                s.subscriptions.insert(scope);
+            } else {
+                self.handler.unsubscribed(&s.ctx, generation, scope);
+            }
+        }
+        result
+    }
+
+    fn check_live(&self, s: &Session, refreshing: bool) -> Result<(), LibraryError> {
+        if !refreshing && self.clock.now().unix_timestamp() >= s.access_exp {
+            return Err(LibraryError::new(
+                ErrorCode::TokenExpired,
+                "Your session expired. Refreshing it now.",
+            ));
+        }
+        if let Some(generation) = s.generation
+            && !s
+                .ctx
+                .device_id
+                .is_some_and(|d| self.hub.is_current(d, generation))
+        {
+            return Err(unauthenticated());
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn may_deliver_delta(&self, s: &mut Session, payload: &Value) -> bool {
+        let Some(scope) = payload["scope_id"]
+            .as_str()
+            .and_then(|id| id.parse().ok())
+            .map(ScopeId)
+        else {
+            return false;
+        };
+        s.subscriptions.contains(&scope)
+            && self.check_live(s, false).is_ok()
+            && self.rebuild(s, self.clock.now()).await.is_ok()
+            && self.check_live(s, false).is_ok()
+            && s.ctx.can_read(scope)
+    }
+
+    pub(crate) fn disconnected(&self, device: library_core::DeviceId, generation: u64) {
+        self.handler.disconnected(device, generation);
+        self.hub.unregister(device, generation);
+    }
+
     async fn rebuild(&self, s: &mut Session, now: OffsetDateTime) -> Result<(), LibraryError> {
         let (Some(user), Some(device)) = (s.ctx.user_id(), s.ctx.device_id) else {
             return Err(unauthenticated());
         };
-        match build_ctx(&self.auth, user, s.ctx.tenant_id, device).await {
+        match self
+            .permissions
+            .resolve(user, s.ctx.tenant_id, device)
+            .await
+        {
             Ok(mut fresh) => {
                 fresh.trace_id = s.ctx.trace_id;
+                if let Some(generation) = s.generation {
+                    if !self.hub.is_current(device, generation) {
+                        return Err(unauthenticated());
+                    }
+                    self.handler.reconciled(&fresh, generation);
+                    s.subscriptions
+                        .retain(|id| fresh.scopes.binary_search(id).is_ok());
+                    s.revoked_scopes.extend(
+                        s.ctx
+                            .scopes
+                            .iter()
+                            .copied()
+                            .filter(|id| fresh.scopes.binary_search(id).is_err()),
+                    );
+                }
                 s.ctx = fresh;
                 s.ctx_built_at = now;
                 Ok(())
             }
             Err(e) => {
-                // The member or device lost access: end the connection, not just this call.
-                self.hub.disconnect(device);
+                if e.code == ErrorCode::Unauthenticated {
+                    if let Some(generation) = s.generation {
+                        self.handler.disconnected(device, generation);
+                    }
+                    self.hub.disconnect_generation(device, s.generation);
+                }
                 Err(e)
             }
         }

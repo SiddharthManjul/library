@@ -3,7 +3,10 @@
 //! a cached context or call the revocation helper on behalf of production code.
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use library_authz::{SessionService, TokenSigner, build_ctx};
-use library_core::{DeviceId, ErrorCode, Kind, Op, ScopeId, TenantId, UserId, state::genesis_root};
+use library_core::{
+    BoxFuture, Call, DeviceId, ErrorCode, Kind, Op, RequestCtx, RpcHandler, ScopeId, TenantId,
+    UserId, state::genesis_root,
+};
 use library_gateway::{Clock, Gateway, GatewayConfig, ManualClock, router};
 use library_node::{
     device::DeviceKeys,
@@ -14,11 +17,11 @@ use library_node::{
     transport::GatewayTransport,
 };
 use library_sequencer::{FsStore, Notice};
-use library_server::{Built, Pools, build};
+use library_server::{Built, Pools, build, fan_out_loop};
 use library_testkit::{TestDb, seed_two_tenants};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
-use tokio::sync::mpsc::UnboundedReceiver;
+use tokio::sync::{Notify, mpsc::UnboundedReceiver};
 use uuid::Uuid;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -42,6 +45,10 @@ struct Live {
 
 impl Live {
     async fn start() -> Self {
+        Self::with_pause(None).await
+    }
+
+    async fn with_pause(pause: Option<(&'static str, Arc<ReadGate>)>) -> Self {
         let db = TestDb::new().await.unwrap();
         let a = seed_two_tenants(&db).await.unwrap().a;
         let tenant = TenantId(a.id);
@@ -92,12 +99,20 @@ impl Live {
             .start(user, tenant, device, clock.now())
             .await
             .unwrap();
+        let handler: Arc<dyn RpcHandler> = match pause {
+            Some((method, gate)) => Arc::new(PausedResponse {
+                inner: server.methods.clone(),
+                method,
+                gate,
+            }),
+            None => server.methods.clone(),
+        };
         let gw = Arc::new(Gateway::new(
             GatewayConfig::default(),
             db.auth.clone(),
             db.app.clone(),
             sessions,
-            server.methods.clone(),
+            handler,
             Arc::new(library_audit::AuditLog::new(db.app.clone())),
             clock.clone(),
         ));
@@ -228,7 +243,7 @@ impl Live {
         );
     }
 
-    async fn publish(&self, scope: ScopeId) {
+    async fn commit(&self, scope: ScopeId) -> Notice {
         // A different, still-authorized writer commits after the reader loses access.
         let ctx = library_core::RequestCtx {
             tenant_id: self.tenant,
@@ -263,15 +278,16 @@ impl Live {
             .await
             .unwrap()
             .unwrap();
+        Notice {
+            tenant_id: self.tenant,
+            scope_id: scope,
+            seq: commit.seq,
+        }
+    }
+
+    async fn publish(&self, scope: ScopeId) {
         // Drive the same fan-out entry point as the Postgres listener, without a startup race.
-        self.server
-            .sync
-            .fan_out(Notice {
-                tenant_id: self.tenant,
-                scope_id: scope,
-                seq: commit.seq,
-            })
-            .await;
+        self.server.sync.fan_out(self.commit(scope).await).await;
     }
 
     async fn next_delta(&mut self) -> ScopeId {
@@ -449,4 +465,117 @@ async fn revoked_device_cannot_receive_another_key() {
 #[tokio::test]
 async fn revoked_device_cannot_fetch_deltas_on_its_existing_socket() {
     expect_device_denial("sync.subscribe").await;
+}
+
+#[derive(Default)]
+struct ReadGate {
+    entered: Notify,
+    release: Notify,
+}
+
+struct PausedResponse {
+    inner: Arc<dyn RpcHandler>,
+    method: &'static str,
+    gate: Arc<ReadGate>,
+}
+
+impl RpcHandler for PausedResponse {
+    fn subscribed(&self, ctx: &RequestCtx, generation: u64, scope: ScopeId) {
+        self.inner.subscribed(ctx, generation, scope);
+    }
+    fn unsubscribed(&self, ctx: &RequestCtx, generation: u64, scope: ScopeId) {
+        self.inner.unsubscribed(ctx, generation, scope);
+    }
+    fn reconciled(&self, ctx: &RequestCtx, generation: u64) {
+        self.inner.reconciled(ctx, generation);
+    }
+    fn disconnected(&self, device: DeviceId, generation: u64) {
+        self.inner.disconnected(device, generation);
+    }
+    fn call<'a>(
+        &'a self,
+        ctx: &'a RequestCtx,
+        call: Call,
+    ) -> BoxFuture<'a, library_core::Result<Value>> {
+        Box::pin(async move {
+            let pause = call.method == self.method;
+            let result = self.inner.call(ctx, call).await?;
+            if pause {
+                self.gate.entered.notify_one();
+                tokio::time::timeout(TIMEOUT, self.gate.release.notified())
+                    .await
+                    .expect("reply gate timed out");
+            }
+            Ok(result)
+        })
+    }
+}
+
+#[tokio::test]
+async fn snapshot_response_uses_current_access_after_the_store_read() {
+    let gate = Arc::new(ReadGate::default());
+    let r = Live::with_pause(Some(("sync.snapshot", gate.clone()))).await;
+    r.publish(r.lost).await;
+    let (result, ()) = tokio::join!(r.call("sync.snapshot", r.lost), async {
+        tokio::time::timeout(TIMEOUT, gate.entered.notified())
+            .await
+            .expect("the authorized request completed the snapshot read");
+        r.remove_scope().await;
+        gate.release.notify_one();
+    },);
+    r.finish().await;
+    assert_eq!(result.err(), Some(ErrorCode::ScopeDenied));
+}
+
+#[tokio::test]
+async fn initial_subscription_delivers_a_commit_after_the_catchup_read() {
+    let gate = Arc::new(ReadGate::default());
+    let mut r = Live::with_pause(Some(("sync.subscribe", gate.clone()))).await;
+    let (reply, enqueued) = tokio::join!(r.call("sync.subscribe", r.kept), async {
+        tokio::time::timeout(TIMEOUT, gate.entered.notified())
+            .await
+            .expect("the catch-up read completed");
+        let notice = r.commit(r.kept).await;
+        let enqueued = r.server.sync.fan_out(notice).await;
+        gate.release.notify_one();
+        enqueued
+    });
+    assert_eq!(reply.unwrap()["deltas"], json!([]));
+    assert_eq!(enqueued, 1);
+    let delivered = r.next_delta().await;
+    let kept = r.kept;
+    r.finish().await;
+    assert_eq!(delivered, kept);
+}
+
+#[tokio::test]
+async fn postgres_listener_delivers_only_currently_authorized_subscriptions() {
+    let mut r = Live::start().await;
+    r.call("sync.subscribe", r.lost).await.unwrap();
+    r.call("sync.subscribe", r.kept).await.unwrap();
+    let listener = tokio::spawn(fan_out_loop(r.db.app.clone(), r.server.sync.clone()));
+    // LISTEN takes effect on commit. Observe the listener's idle connection in
+    // this isolated database before issuing the first real sequencer commit.
+    tokio::time::timeout(TIMEOUT, async {
+        loop {
+            let ready: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND state='idle' AND query ILIKE 'listen%library_deltas%')",
+            )
+            .fetch_one(&r.db.admin).await.unwrap();
+            if ready { break; }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await.expect("the database listener became ready");
+    r.commit(r.lost).await;
+    let first = r.next_delta().await;
+    r.remove_scope().await;
+    r.commit(r.lost).await;
+    r.commit(r.kept).await;
+    let next = r.next_delta().await;
+    listener.abort();
+    let _ = listener.await;
+    let (lost, kept) = (r.lost, r.kept);
+    r.finish().await;
+    assert_eq!(first, lost);
+    assert_eq!(next, kept);
 }

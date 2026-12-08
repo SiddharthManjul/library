@@ -207,10 +207,20 @@ async fn notifications_are_pushed_on_the_same_socket() {
     let c = e.connect(false).await;
     let mut ws = open(addr, &c.pair.access).await;
     rpc(&mut ws, 1, "session.whoami", json!({})).await; // the connection is registered once the first message is served
-    assert!(
-        e.gw.hub()
-            .notify(c.device, "sync.delta", json!({ "seq": 5 }))
-    );
+    let allowed = json!({"scope_id": e.fx.a.scopes[0]});
+    assert!(rpc(&mut ws, 2, "sync.subscribe", allowed).await["result"].is_object());
+    let hub = e.gw.hub();
+    assert!(hub.notify(c.device, "sync.delta", json!({"seq": 1})));
+    assert!(hub.notify(
+        c.device,
+        "sync.delta",
+        json!({"scope_id": e.fx.b.scopes[0], "seq": 2})
+    ));
+    assert!(hub.notify(
+        c.device,
+        "sync.delta",
+        json!({ "scope_id": e.fx.a.scopes[0], "seq": 5 })
+    ));
     let n = next_json(&mut ws).await;
     assert_eq!(n["method"], "sync.delta");
     assert_eq!(n["params"]["seq"], 5);
@@ -221,6 +231,114 @@ async fn notifications_are_pushed_on_the_same_socket() {
             .notify(library_core::DeviceId::new(), "sync.delta", json!({})),
         "an unknown device gets nothing"
     );
+    e.db.drop_db().await.unwrap();
+}
+
+#[tokio::test]
+async fn queued_deltas_are_checked_after_the_scope_grant_changes() {
+    let e = env().await;
+    let c = e.connect(false).await;
+    let mut ws = open(serve(&e).await, &c.pair.access).await;
+    let [lost, kept] = e.fx.a.scopes;
+    for (id, scope) in [(1, lost), (2, kept)] {
+        let reply = rpc(&mut ws, id, "sync.subscribe", json!({"scope_id":scope})).await;
+        assert!(reply["result"].is_object());
+    }
+    // Hold the socket in an unrelated RPC. Both pushes are already in its queue
+    // when the grant changes. Only draining that queue can refresh its permissions.
+    let (reply, ()) = tokio::join!(
+        rpc(&mut ws, 3, "plugins.catalog", json!({"pause":true})),
+        async {
+            tokio::time::timeout(Duration::from_secs(5), e.handler.entered.notified())
+                .await
+                .unwrap();
+            for scope in [lost, kept] {
+                assert!(
+                    e.gw.hub()
+                        .notify(c.device, "sync.delta", json!({"scope_id":scope}))
+                );
+            }
+            let removed = sqlx::query(
+                "DELETE FROM scope_members WHERE tenant_id=$1 AND user_id=$2 AND scope_id=$3",
+            )
+            .bind(c.tenant.0)
+            .bind(c.user.0)
+            .bind(lost)
+            .execute(&e.db.admin)
+            .await
+            .unwrap();
+            assert_eq!(removed.rows_affected(), 1);
+            e.handler.resume.notify_one();
+        },
+    );
+    assert!(reply["result"].is_object());
+    let mut notices = Vec::new();
+    for _ in 0..2 {
+        let event = next_json(&mut ws).await;
+        notices.push((event["method"].clone(), event["params"]["scope_id"].clone()));
+    }
+    assert!(notices.contains(&(json!("scope.revoked"), json!(lost))));
+    assert!(notices.contains(&(json!("sync.delta"), json!(kept))));
+    e.db.drop_db().await.unwrap();
+}
+
+#[tokio::test]
+async fn failed_subscriptions_leave_only_previously_active_interests() {
+    let e = env().await;
+    let c = e.connect(false).await;
+    let mut ws = open(serve(&e).await, &c.pair.access).await;
+    let [active, inactive] = e.fx.a.scopes;
+    assert!(
+        rpc(&mut ws, 1, "sync.subscribe", json!({"scope_id":active})).await["result"].is_object()
+    );
+    for (id, scope) in [(2, active), (3, inactive)] {
+        let failed = rpc(
+            &mut ws,
+            id,
+            "sync.subscribe",
+            json!({"scope_id":scope, "fail":"permanent"}),
+        )
+        .await;
+        assert_eq!(failed["error"]["data"]["code"], "not_found");
+    }
+    let hub = e.gw.hub();
+    for scope in [inactive, active] {
+        assert!(hub.notify(c.device, "sync.delta", json!({"scope_id":scope})));
+    }
+    let delivered = next_json(&mut ws).await;
+    assert_eq!(delivered["method"], "sync.delta");
+    assert_eq!(delivered["params"]["scope_id"], json!(active));
+    e.db.drop_db().await.unwrap();
+}
+
+#[tokio::test]
+async fn an_unavailable_permission_lookup_withholds_sync_until_it_recovers() {
+    let e = env().await;
+    let c = e.connect(false).await;
+    let mut ws = open(serve(&e).await, &c.pair.access).await;
+    let before = rpc(&mut ws, 1, "session.whoami", json!({})).await;
+    let params = json!({"scope_id": e.fx.a.scopes[0]});
+    assert!(rpc(&mut ws, 4, "sync.subscribe", params.clone()).await["result"].is_object());
+    // Disable one resolver read in this disposable database without changing any membership.
+    sqlx::query("REVOKE SELECT ON scope_members FROM app_auth")
+        .execute(&e.db.owner)
+        .await
+        .unwrap();
+    let refused = rpc(&mut ws, 2, "sync.snapshot", params.clone()).await;
+    assert_eq!(refused["error"]["data"]["code"], "internal");
+    let hub = e.gw.hub();
+    assert!(hub.notify(c.device, "sync.delta", params.clone()));
+    assert!(hub.notify(c.device, "task.updated", json!({})));
+    assert_eq!(next_json(&mut ws).await["method"], "task.updated");
+    sqlx::query("GRANT SELECT ON scope_members TO app_auth")
+        .execute(&e.db.owner)
+        .await
+        .unwrap();
+    let after = rpc(&mut ws, 3, "session.whoami", json!({})).await;
+    assert_eq!(after["result"]["scopes"], before["result"]["scopes"]);
+    assert!(after["result"]["scopes"].is_array());
+    assert!(hub.notify(c.device, "sync.delta", params));
+    assert_eq!(next_json(&mut ws).await["method"], "sync.delta");
     e.db.drop_db().await.unwrap();
 }
 

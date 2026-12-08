@@ -94,35 +94,64 @@ async fn connection(gw: Arc<Gateway>, mut session: Session, mut socket: WebSocke
         return;
     };
     let (mut inbox, generation) = gw.hub.register(device);
-    loop {
+    session.generation = Some(generation);
+    let close = 'connection: loop {
+        if !gw.hub.is_current(device, generation) {
+            break Some((1008, "session ended"));
+        }
         tokio::select! {
             incoming = socket.recv() => match incoming {
                 Some(Ok(Message::Text(text))) => {
+                    if !gw.hub.is_current(device, generation) { continue; }
                     let response = gw.handle(&mut session, text.as_str()).await;
-                    let Ok(out) = serde_json::to_string(&response) else { break };
-                    if socket.send(Message::Text(out.into())).await.is_err() { break }
+                    if response.result.is_some() && !gw.hub.is_current(device, generation) { continue; }
+                    let Ok(out) = serde_json::to_string(&response) else { break None };
+                    if socket.send(Message::Text(out.into())).await.is_err() { break None }
                 }
                 // JSON-RPC here is text only.
-                Some(Ok(Message::Binary(_))) => {
-                    let _ = socket.send(Message::Close(Some(CloseFrame { code: 1003, reason: "text only".into() }))).await;
-                    break;
-                }
-                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
+                Some(Ok(Message::Binary(_))) => break Some((1003, "text only")),
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break None,
                 Some(Ok(_)) => {}
             },
             push = inbox.recv() => match push {
                 Some(Push::Notify { name, payload }) => {
-                    let msg = json!({ "jsonrpc": "2.0", "method": name, "params": payload }).to_string();
-                    if socket.send(Message::Text(msg.into())).await.is_err() { break }
+                    if (name != "sync.delta" || gw.may_deliver_delta(&mut session, &payload).await)
+                        && gw.hub.is_current(device, generation)
+                        && send_notice(&mut socket, &name, payload).await.is_err() { break None }
                 }
-                Some(Push::Disconnect) | None => {
-                    let _ = socket.send(Message::Close(Some(CloseFrame { code: 1008, reason: "session ended".into() }))).await;
-                    break;
-                }
+                Some(Push::Disconnect) | None => break Some((1008, "session ended")),
             },
         }
+        for scope in session.revoked_scopes.drain(..) {
+            if !gw.hub.is_current(device, generation) {
+                break 'connection Some((1008, "session ended"));
+            }
+            if send_notice(&mut socket, "scope.revoked", json!({"scope_id": scope}))
+                .await
+                .is_err()
+            {
+                break 'connection None;
+            }
+        }
+    };
+    gw.disconnected(device, generation);
+    if let Some((code, reason)) = close {
+        let _ = socket
+            .send(Message::Close(Some(CloseFrame {
+                code,
+                reason: reason.into(),
+            })))
+            .await;
     }
-    gw.hub.unregister(device, generation);
+}
+
+async fn send_notice(
+    socket: &mut WebSocket,
+    name: &str,
+    payload: serde_json::Value,
+) -> Result<(), axum::Error> {
+    let msg = json!({ "jsonrpc": "2.0", "method": name, "params": payload }).to_string();
+    socket.send(Message::Text(msg.into())).await
 }
 
 #[derive(serde::Deserialize)]

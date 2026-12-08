@@ -204,3 +204,23 @@ Both Rust reruns reproduced the same failure lists as their full runs. The extra
 Rust formatting passed on both platforms. Strict Clippy passed across the Linux workspace and on the five changed Rust test targets on native Windows. The specification copy checks, contract checks, desktop type checking and desktop lint passed in WSL.
 
 The next proposed step is R2, starting with fresh server authorization for requests and outgoing updates. It needs separate approval. Keep the local cleanup, session and desktop failures visible until their own fixes are verified.
+
+## 2026-12-08 · R2 · Server revocation handling
+
+The gateway now reads current permissions for `session.whoami`, `sync.key`, `sync.snapshot` and `sync.subscribe`. The authorization crate reads the device, membership, role, plan and effective scopes in one PostgreSQL statement. After waiting for a sync handler, the gateway checks permission again before releasing the reply.
+
+Live subscriptions belong to one connection. Updates can queue while a new subscriber reads its backlog. The socket releases them only after the subscription succeeds. A failed first subscription removes its provisional registration. An old connection closing cannot remove the replacement connection’s interests.
+
+The sequencer checks current access before reading an update. The gateway checks again when taking it off the socket queue. A confirmed loss of scope prunes the subscription and the gateway tells the node which scope it lost. A confirmed device or membership loss ends the connection. A failed database lookup withholds the data and allows recovery. A quiet connected node ordinarily picks up changes on its next 20-second permissions poll. Data already released before the authorization decision cannot be recalled.
+
+### Remaining revocation work
+
+- Previously issued snapshot URLs are tracked in the [implementation plan](implementation.md#open-follow-up--previously-issued-snapshot-urls). A previously authorized S3-compatible URL can remain usable directly until its five-minute expiry. R2 controls whether the server releases a new URL. Download-time revocation and its object-store test need a separate decision.
+- The P4-05 gate stays open for the existing node and desktop cases, including partition deletion, account switching and delayed answers.
+
+### Local verification
+
+- Linux Rust workspace: 370 passed, nine existing R1 node cases failed, five normally ignored cases skipped. A second run of the five affected crates passed all 144 tests. Both runs passed all 12 server revocation tests, including the original nine, and all 12 row-level security tests.
+- Native Windows Rust workspace: 369 passed, 12 existing R1 node cases failed, five normally ignored cases skipped. The additional three failures are the previously recorded Windows file-lock cases. A second run of the five affected crates passed all 144 tests, including all 12 server revocation tests and all 12 row-level security tests. Rust formatting and strict workspace Clippy passed.
+- Seven new tests cover a delayed snapshot, the handoff from catch-up to live updates, the real PostgreSQL notification listener, queued updates after scope loss, recovery from an unavailable authorization lookup, failed subscriptions and replacement of a connection with a full queue.
+- Linux desktop unit tests: 83 passed and the same four R1 cases failed. Linux Rust formatting and strict workspace Clippy passed. On both platforms the protocol and desktop method contracts matched, and all 15 specification copies matched the README. These are local runs on disposable data. The server snapshot tests used the filesystem store.

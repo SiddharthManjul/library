@@ -7,7 +7,7 @@ pub mod scoped;
 pub mod session;
 pub mod token;
 
-pub use context::build_ctx;
+pub use context::{PgPermissions, build_ctx};
 pub use scoped::begin;
 pub use session::{SessionService, TokenPair};
 pub use token::{AccessClaims, TokenSigner, TokenVerifier};

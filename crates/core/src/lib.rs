@@ -15,6 +15,6 @@ pub use ids::{DeviceId, ScopeId, TenantId, TraceId, UserId};
 pub use state::{Committed, Delta, Kind, Op, OpenFact, StateReader, StateWriter};
 pub use traits::{
     AuditRecord, AuditSink, BoxFuture, Call, McpCaller, McpError, McpMessages, McpStreamer,
-    ModelFailure, ModelRequest, ObjectStore, PushSink, QuarantineModel, RpcHandler, SecretReader,
-    SecretWriter,
+    ModelFailure, ModelRequest, ObjectStore, PermissionResolver, PushSink, QuarantineModel,
+    RpcHandler, SecretReader, SecretWriter,
 };

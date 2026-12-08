@@ -2,7 +2,7 @@
 
 Approved direction · 5 December 2026 · Active until the handoff below
 
-**Start here.** Stage 0 is complete. Stage 1.1, Stage 1.2 and Windows stabilization were committed locally as `f552c2d`, `2031352` and `63c6801`. R1 covers revocation tests only. See [progress](progress.md) for reproduced failures. Stop for founder approval before R2, Stage 1.3 or any Git write.
+**Start here.** Stage 0 is complete. Stage 1.1, Stage 1.2 and Windows stabilization were committed locally as `f552c2d`, `2031352` and `63c6801`. R1 was committed locally as `a342dcb`. R2 covers server revocation handling. See [progress](progress.md) for local test results. Further implementation and Git writes require separate approval.
 
 ## How to use this file
 
@@ -21,7 +21,14 @@ If the private guide is unavailable, use the linked task records for the work th
 ### R1 · Reproduce revocation failures (P4-05)
 
 - The new tests assert the required behaviour. Keep failing cases active until the corresponding fixes pass. The revocation exit gate remains open.
-- R2 would address server authorization for keys, snapshots, subscriptions and live delivery. It requires separate approval. Local access, cleanup and desktop fixes also remain pending.
+
+### R2 · Server revocation handling (P4-05)
+
+The gateway checks current access for identity, keys, snapshots, subscriptions and outgoing sync updates. See the [R2 progress entry](progress.md#2026-12-08--r2--server-revocation-handling) for verification. Local access, cleanup and desktop fixes remain pending under P4-05.
+
+### Open follow-up · Previously issued snapshot URLs
+
+An S3-compatible snapshot URL issued while access was valid can still be used directly until its five-minute expiry. R2 checks permission before releasing a new URL. Immediate revocation of a previously issued URL would require a separate download design with authorization at retrieval time. Keep this item open for a product decision and an object-store integration test.
 
 ### Stage 1.2 · Programming workspace isolation
 

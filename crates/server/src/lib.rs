@@ -24,6 +24,22 @@ pub struct Methods {
 }
 
 impl RpcHandler for Methods {
+    fn subscribed(&self, ctx: &RequestCtx, generation: u64, scope: ScopeId) {
+        self.sync.subscribed(ctx, generation, scope);
+    }
+
+    fn reconciled(&self, ctx: &RequestCtx, generation: u64) {
+        self.sync.reconciled(ctx, generation);
+    }
+
+    fn unsubscribed(&self, ctx: &RequestCtx, generation: u64, scope: ScopeId) {
+        self.sync.unsubscribed(ctx, generation, scope);
+    }
+
+    fn disconnected(&self, device: DeviceId, generation: u64) {
+        self.sync.disconnected(device, generation);
+    }
+
     fn call<'a>(
         &'a self,
         ctx: &'a RequestCtx,
@@ -54,6 +70,12 @@ impl LatePush {
     }
 }
 impl PushSink for LatePush {
+    fn push_to(&self, device: DeviceId, generation: u64, name: &str, payload: Value) -> bool {
+        self.0
+            .get()
+            .is_some_and(|g| g.hub().push_to(device, generation, name, payload))
+    }
+
     fn push(&self, d: DeviceId, name: &str, payload: Value) -> bool {
         self.0
             .get()
@@ -183,6 +205,7 @@ pub fn build(p: &Pools, vault: Arc<library_vault::Vault>, store: Arc<dyn ObjectS
     let push = Arc::new(LatePush::default());
     let sync = Arc::new(SyncHandler::new(
         p.app.clone(),
+        Arc::new(library_authz::PgPermissions::new(p.auth.clone())),
         store,
         vault.clone(),
         vault,

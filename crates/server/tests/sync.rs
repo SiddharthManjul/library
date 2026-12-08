@@ -23,6 +23,10 @@ impl PushSink for Pushes {
         self.0.lock().unwrap().push((d, name.into(), p));
         true
     }
+
+    fn push_to(&self, d: DeviceId, generation: u64, name: &str, p: Value) -> bool {
+        generation == 0 && self.push(d, name, p)
+    }
 }
 
 struct Direct(Arc<SyncHandler>, Mutex<RequestCtx>);
@@ -34,7 +38,9 @@ impl RelayApi for Direct {
     ) -> BoxFuture<'a, Result<Value, LibraryError>> {
         let ctx = self.1.lock().unwrap().clone();
         Box::pin(async move {
-            self.0
+            let scope: Option<ScopeId> = serde_json::from_value(params["scope_id"].clone()).ok();
+            let result = self
+                .0
                 .call(
                     &ctx,
                     Call {
@@ -43,7 +49,13 @@ impl RelayApi for Direct {
                         write: false,
                     },
                 )
-                .await
+                .await?;
+            if method == "sync.subscribe"
+                && let Some(scope) = scope
+            {
+                self.0.subscribed(&ctx, 0, scope);
+            }
+            Ok(result)
         })
     }
 }
@@ -104,6 +116,7 @@ async fn rig() -> Rig {
     let pushes = Arc::new(Pushes::default());
     let sync = Arc::new(SyncHandler::new(
         db.app.clone(),
+        Arc::new(library_authz::PgPermissions::new(db.auth.clone())),
         Arc::new(FsStore::new(&store_dir)),
         vault.clone(),
         vault,
